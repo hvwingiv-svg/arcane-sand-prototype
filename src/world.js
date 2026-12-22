@@ -813,6 +813,95 @@ export class PixelWorld {
    * impacts a larger resting body of water (>= 4px deep and >= 28px basin mass).
    * Single stray droplets or tiny puddles merge silently without splashing.
    */
+  /**
+   * Immediately absorbs an incoming water pixel INTO the resting pool below it
+   * (mass-conserving swap to the nearest open basin cell along/below the waterline),
+   * so dropping a second body of water into a pool never piles up into tall mounds.
+   */
+  _absorbIntoPool(destIdx, bestX, bestY, hitX, hitY, m, stamp) {
+    const W = this.width;
+    const H = this.height;
+    const maxRadius = 48;
+    const baseDir = (this.rand() & 1) ? 1 : -1;
+    const dirs = [baseDir, -baseDir];
+
+    // Search rows starting at the pool surface downward/outward for the nearest open basin spot
+    // strictly inside the same container (stop immediately at solid walls!).
+    for (let dy = 0; dy <= 4; dy++) {
+      const sy = hitY + dy;
+      if (sy <= bestY || sy >= H - 1) continue;
+      const rowOff = sy * W;
+      let blocked0 = false, blocked1 = false;
+      for (let step = 1; step <= maxRadius; step++) {
+        for (let p = 0; p < 2; p++) {
+          if (p === 0 ? blocked0 : blocked1) continue;
+          const tx = hitX + dirs[p] * step;
+          if (tx < 1 || tx >= W - 1) {
+            if (p === 0) blocked0 = true; else blocked1 = true;
+            continue;
+          }
+          const ti = rowOff + tx;
+          const tm = this.mat[ti];
+          if (MAT_STATE[tm] === STATE.SOLID || MAT_STATE[tm] === STATE.POWDER) {
+            if (p === 0) blocked0 = true; else blocked1 = true;
+            continue;
+          }
+          if (tm === MAT.AIR || MAT_STATE[tm] === STATE.GAS) {
+            this._swap(destIdx, ti, bestX, bestY, tx, sy, stamp);
+            this.life[ti] = 0;
+            this.velX[ti] = 0;
+            this.velY[ti] = 0;
+            this.subX[ti] = 0;
+            this.subY[ti] = 0;
+            this.wake(tx, sy, 2);
+            return true;
+          }
+        }
+        if (blocked0 && blocked1) break;
+      }
+    }
+
+    // Basin packed at `hitY`: spread outward along the flat surface row `hitY - 1`
+    // strictly inside the same walls (never piling above `hitY - 1` into a mound!).
+    const surfY = hitY - 1;
+    if (surfY >= 1 && surfY >= bestY) {
+      const rowOff = surfY * W;
+      let blocked0 = false, blocked1 = false;
+      for (let step = 1; step <= maxRadius; step++) {
+        for (let p = 0; p < 2; p++) {
+          if (p === 0 ? blocked0 : blocked1) continue;
+          const tx = hitX + dirs[p] * step;
+          if (tx < 1 || tx >= W - 1) {
+            if (p === 0) blocked0 = true; else blocked1 = true;
+            continue;
+          }
+          const ti = rowOff + tx;
+          const tm = this.mat[ti];
+          if (MAT_STATE[tm] === STATE.SOLID || MAT_STATE[tm] === STATE.POWDER) {
+            if (p === 0) blocked0 = true; else blocked1 = true;
+            continue;
+          }
+          if (tm === MAT.AIR) {
+            const belowM = this.mat[(surfY + 1) * W + tx];
+            const adjM = this.mat[ti - 1] === m || this.mat[ti + 1] === m;
+            if ((belowM === m || MAT_STATE[belowM] === STATE.SOLID) && (step === 1 || adjM)) {
+              this._swap(destIdx, ti, bestX, bestY, tx, surfY, stamp);
+              this.life[ti] = 0;
+              this.velX[ti] = 0;
+              this.velY[ti] = 0;
+              this.subX[ti] = 0;
+              this.subY[ti] = 0;
+              this.wake(tx, surfY, 2);
+              return true;
+            }
+          }
+        }
+        if (blocked0 && blocked1) break;
+      }
+    }
+    return false;
+  }
+
   _triggerPoolSplash(ix, iy, vxFp, vyFp, m, stamp, srcX = ix, srcY = iy - 1) {
     const W = this.width;
     const H = this.height;
@@ -821,11 +910,11 @@ export class PixelWorld {
 
     // 1. Incoming blob size gate: ignore single pixels & tiny 1-4px specks
     let incomingMass = 1; // count the impacting pixel itself
-    for (let dy = -5; dy <= 1; dy++) {
+    for (let dy = -7; dy <= 2; dy++) {
       const ny = srcY + dy;
       if (ny < 1 || ny >= H - 1) continue;
       const rowOff = ny * W;
-      for (let dx = -3; dx <= 3; dx++) {
+      for (let dx = -6; dx <= 6; dx++) {
         if (dx === 0 && dy === 0) continue;
         const nx = srcX + dx;
         if (nx < 1 || nx >= W - 1) continue;
@@ -869,7 +958,10 @@ export class PixelWorld {
     }
     if (poolMass < 28) return;
 
-    const energy = Math.max(0.18, Math.min(1.0, (speed - 250) / 820 + Math.min(0.2, (incomingMass - 6) * 0.02)));
+    // Splashback scales smoothly with BOTH incoming body mass AND impact speed!
+    const speedBoost = Math.max(0.0, Math.min(0.95, (speed - 240) / 900));
+    const massBoost = Math.max(0.0, Math.min(0.95, (incomingMass - 6) * 0.015));
+    const energy = Math.max(0.20, Math.min(2.0, speedBoost + massBoost));
 
     // Prune stale recent splashes & spatially coalesce simultaneous drop pixels into one clean splash
     for (let k = this._recentSplashes.length - 1; k >= 0; k--) {
@@ -879,10 +971,10 @@ export class PixelWorld {
     }
     for (const prev of this._recentSplashes) {
       if (Math.abs(prev.x - ix) <= 12 && Math.abs(prev.y - iy) <= 12) {
-        prev.energy = Math.min(1.0, prev.energy + energy * 0.25);
+        if (energy > prev.energy) prev.energy = energy;
         for (const jet of this._pendingJets) {
           if (Math.abs(jet.x - ix) <= 12 && Math.abs(jet.y - iy) <= 12) {
-            jet.energy = Math.min(1.0, jet.energy + energy * 0.22);
+            if (energy > jet.energy) jet.energy = energy;
             break;
           }
         }
@@ -892,8 +984,9 @@ export class PixelWorld {
     if (this._recentSplashes.length >= 16) this._recentSplashes.shift();
     this._recentSplashes.push({ x: ix, y: iy, tick: this.tick, energy });
 
-    // Phase 1: Symmetrical outward/upward Crown Splash droplets from left & right rims
-    const crownSpan = energy > 0.55 ? 4 : 3;
+    // Phase 1: Symmetrical outward/upward Crown Splash droplets scaled by incoming mass + speed
+    const clampedCrownE = Math.min(1.35, energy);
+    const crownSpan = Math.min(8, Math.max(3, Math.round(3 + clampedCrownE * 3.0)));
     for (const side of [-1, 1]) {
       for (let ox = 2; ox <= crownSpan; ox++) {
         const cx = ix + side * ox;
@@ -906,8 +999,8 @@ export class PixelWorld {
         if (this.mat[aboveIdx] !== MAT.AIR) continue;
 
         const ci = ly * W + cx;
-        const kickVx = side * Math.round((130 + energy * 240) * (0.72 + this.randFloat() * 0.45));
-        const kickVy = -Math.round((220 + energy * 340) * (0.76 + this.randFloat() * 0.38));
+        const kickVx = side * Math.round((125 + clampedCrownE * 230) * (0.72 + this.randFloat() * 0.42));
+        const kickVy = -Math.round((205 + clampedCrownE * 330) * (0.76 + this.randFloat() * 0.36));
         // Lift 1px above surface so crown droplets visibly erupt out of the water!
         this._swap(ci, aboveIdx, cx, ly, cx, ly - 1, stamp);
         this.velX[aboveIdx] = Math.max(-MAX_VX_FP, Math.min(MAX_VX_FP, kickVx));
@@ -1741,6 +1834,9 @@ export class PixelWorld {
             const splashMinVy = isCohesive ? 300 : 620;
             if (m === MAT.WATER && origVy >= splashMinVy) {
               this._triggerPoolSplash(hitX, hitY, origVx, origVy, m, stamp, bestX, bestY);
+            }
+            if (m === MAT.WATER && origVy >= 260) {
+              this._absorbIntoPool(destIdx, bestX, bestY, hitX, hitY, m, stamp);
             }
           } else if (
             isFluidCohesiveMat &&
