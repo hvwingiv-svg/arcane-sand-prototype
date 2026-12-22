@@ -316,6 +316,7 @@ int32_t arcane_cpp_hydrostatic_step(
 
     bool has_fluid_above = (y > 0 && ids[idx - w] == liquid_id);
     bool on_liquid = (bm == liquid_id);
+    bool allow_flat_spread = (has_fluid_above || on_liquid);
 
     int32_t best_x = -1;
     int32_t best_y = (int32_t)y;
@@ -377,7 +378,7 @@ int32_t arcane_cpp_hydrostatic_step(
                     first_open_x = tx;
                 }
                 if (on_liquid && bt == liquid_id) continue;
-                if (has_fluid_above && first_open_x >= 0) {
+                if (allow_flat_spread && first_open_x >= 0) {
                     int32_t fs = abs_i32(first_open_x - (int32_t)x);
                     if (fs < best_score) {
                         best_score = fs;
@@ -389,7 +390,7 @@ int32_t arcane_cpp_hydrostatic_step(
             }
             break;
         }
-        if (best_x < 0 && first_open_x >= 0 && has_fluid_above) {
+        if (best_x < 0 && first_open_x >= 0 && allow_flat_spread) {
             int32_t fs = abs_i32(first_open_x - (int32_t)x);
             if (fs < best_score) {
                 best_score = fs;

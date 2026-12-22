@@ -2122,7 +2122,7 @@ export class PixelWorld {
     const maxReach = Math.max(2, Math.round(2 + viscInv * viscInv * Math.min(94, disp * 12)));
     const allowFlatSpread = isVeryThick
       ? (hasFluidAbove && y > 1 && this.mat[i - W * 2] === m) // Very thick fluids need >= 2px stack above to spread -> realistic mounds!
-      : hasFluidAbove;
+      : (isThick ? hasFluidAbove : (hasFluidAbove || onLiquid));
     const dir = (this.rand() & 1) ? 1 : -1;
 
     let destX = -1;
