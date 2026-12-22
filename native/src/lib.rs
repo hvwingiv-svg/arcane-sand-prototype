@@ -12,7 +12,10 @@ extern "C" {
     fn arcane_cpp_pack_abgr(
         ids: *const u8,
         color_var: *const u8,
+        life: *const u8,
         wet: *const u8,
+        vel_x: *const i16,
+        vel_y: *const i16,
         mat_r: *const u8,
         mat_g: *const u8,
         mat_b: *const u8,
@@ -31,6 +34,7 @@ extern "C" {
         light_w: u32,
         light_h: u32,
         ambient_u8: u32,
+        tick: u32,
         out_abgr: *mut u32,
     );
 
@@ -225,6 +229,8 @@ pub struct ArcaneCore {
     pub color_var: Vec<u8>,
     pub wet: Vec<u8>,
     pub life: Vec<u8>,
+    pub vel_x: Vec<i16>,
+    pub vel_y: Vec<i16>,
     pub stamp: Vec<u8>,
     pub light_r: Vec<u8>,
     pub light_g: Vec<u8>,
@@ -258,6 +264,8 @@ impl ArcaneCore {
             color_var: vec![128; len],
             wet: vec![0; len],
             life: vec![0; len],
+            vel_x: vec![0; len],
+            vel_y: vec![0; len],
             stamp: vec![0; len],
             light_r: vec![180; l_len],
             light_g: vec![186; l_len],
@@ -421,6 +429,23 @@ impl ArcaneCore {
                         }
                     }
                 } else if st == STATE_LIQUID {
+                    // Isolated droplet soaking: lone 1-2px water drops soak into solid surfaces as wetness
+                    if id == mat::WATER && y + 1 < h {
+                        let bm = self.ids[idx + w];
+                        if self.mats.state[bm as usize] == STATE_SOLID {
+                            let mut wn = 0u8;
+                            if x > 0 && self.ids[idx - 1] == mat::WATER { wn += 1; }
+                            if x + 1 < w && self.ids[idx + 1] == mat::WATER { wn += 1; }
+                            if y > 0 && self.ids[idx - w] == mat::WATER { wn += 1; }
+                            if wn == 0 {
+                                self.wet[idx + w] = self.wet[idx + w].saturating_add(160);
+                                self.ids[idx] = mat::AIR;
+                                self.stamp[idx] = cs;
+                                moved += 1;
+                                continue;
+                            }
+                        }
+                    }
                     let visc = self.mats.viscosity[id as usize];
                     if visc > 0 && ((self.rand() % 100) as u8) < visc {
                         continue;
@@ -590,7 +615,10 @@ impl ArcaneCore {
             arcane_cpp_pack_abgr(
                 self.ids.as_ptr(),
                 self.color_var.as_ptr(),
+                self.life.as_ptr(),
                 self.wet.as_ptr(),
+                self.vel_x.as_ptr(),
+                self.vel_y.as_ptr(),
                 self.mats.color_r.as_ptr(),
                 self.mats.color_g.as_ptr(),
                 self.mats.color_b.as_ptr(),
@@ -609,6 +637,7 @@ impl ArcaneCore {
                 self.light_w as u32,
                 self.light_h as u32,
                 ambient_u8,
+                self.tick,
                 self.frame_abgr.as_mut_ptr(),
             );
         }
@@ -763,6 +792,35 @@ pub extern "C" fn arcane_wet_ptr() -> *mut u8 {
 }
 
 #[no_mangle]
+pub extern "C" fn arcane_vel_x_ptr() -> *mut i16 {
+    CORE.with(|c| {
+        c.borrow_mut()
+            .as_mut()
+            .map(|core| core.vel_x.as_mut_ptr())
+            .unwrap_or(std::ptr::null_mut())
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn arcane_vel_y_ptr() -> *mut i16 {
+    CORE.with(|c| {
+        c.borrow_mut()
+            .as_mut()
+            .map(|core| core.vel_y.as_mut_ptr())
+            .unwrap_or(std::ptr::null_mut())
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn arcane_set_tick(tick: u32) {
+    CORE.with(|c| {
+        if let Some(core) = c.borrow_mut().as_mut() {
+            core.tick = tick;
+        }
+    });
+}
+
+#[no_mangle]
 pub extern "C" fn arcane_frame_ptr() -> *const u32 {
     CORE.with(|c| {
         c.borrow()
@@ -859,5 +917,32 @@ mod tests {
         let min_x = *smoke_xs.iter().min().unwrap();
         let max_x = *smoke_xs.iter().max().unwrap();
         assert!(max_x - min_x >= 4, "smoke should curl and swirl sideways (spread={})", max_x - min_x);
+    }
+
+    #[test]
+    fn water_matches_prototype_physics() {
+        let mut core = ArcaneCore::new(64, 64, 99);
+        // Stone floor at y=50
+        for x in 0..64 {
+            core.ids[50 * 64 + x] = mat::STONE;
+        }
+        // 1. Single isolated drop must soak into stone floor as wetness instead of staying/bouncing
+        core.ids[49 * 64 + 16] = mat::WATER;
+        core.step();
+        assert_eq!(core.ids[49 * 64 + 16], mat::AIR, "isolated water drop should soak into floor");
+        assert!(core.wet[50 * 64 + 16] >= 120, "stone floor under soaked drop should become wet");
+
+        // 2. Water depth/crest shading: surface crest must be brighter than deep interior
+        for y in 40..50 {
+            for x in 30..40 {
+                core.ids[y * 64 + x] = mat::WATER;
+            }
+        }
+        core.pack_frame(0, 0, 64, 64, 255);
+        let crest_px = core.frame_abgr[40 * 64 + 35];
+        let deep_px = core.frame_abgr[48 * 64 + 35];
+        let crest_luma = (crest_px & 0xFF) + ((crest_px >> 8) & 0xFF) + ((crest_px >> 16) & 0xFF);
+        let deep_luma = (deep_px & 0xFF) + ((deep_px >> 8) & 0xFF) + ((deep_px >> 16) & 0xFF);
+        assert!(crest_luma > deep_luma + 80, "water crest ({crest_luma}) must be brighter than deep pool ({deep_luma})");
     }
 }

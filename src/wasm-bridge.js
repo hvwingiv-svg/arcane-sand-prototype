@@ -158,19 +158,29 @@ export class ArcaneWasmCore {
     const buf = this.exports.memory.buffer;
     const total = W * H;
     const dstIds = new Uint8Array(buf, this.exports.arcane_ids_ptr() >>> 0, total);
+    const dstLife = world.life ? new Uint8Array(buf, this.exports.arcane_life_ptr() >>> 0, total) : null;
     const dstCvar = world.colorVar ? new Uint8Array(buf, this.exports.arcane_color_var_ptr() >>> 0, total) : null;
     const dstWet = world.wet ? new Uint8Array(buf, this.exports.arcane_wet_ptr() >>> 0, total) : null;
+    const dstVx = world.velX ? new Int16Array(buf, this.exports.arcane_vel_x_ptr() >>> 0, total) : null;
+    const dstVy = world.velY ? new Int16Array(buf, this.exports.arcane_vel_y_ptr() >>> 0, total) : null;
+
+    if (this.exports.arcane_set_tick) {
+      this.exports.arcane_set_tick(world.tick >>> 0);
+    }
 
     for (let y = y0; y < y1; y++) {
       const start = y * W + x0;
       const end = start + span;
       dstIds.set(world.mat.subarray(start, end), start);
+      if (dstLife) dstLife.set(world.life.subarray(start, end), start);
       if (dstCvar) {
         for (let i = start; i < end; i++) {
           dstCvar[i] = (world.colorVar[i] + 128) & 255;
         }
       }
       if (dstWet) dstWet.set(world.wet.subarray(start, end), start);
+      if (dstVx) dstVx.set(world.velX.subarray(start, end), start);
+      if (dstVy) dstVy.set(world.velY.subarray(start, end), start);
     }
   }
 
@@ -206,11 +216,11 @@ export async function initWasmAccelerator(world) {
   core.syncFullFromWorld(world);
   window.__arcaneWasm = {
     active: true,
-    engine: 'rust+cpp-wasm-gi',
+    engine: 'rust+cpp-wasm-full-render-gi',
     core,
-    // Kept false by default until full cohesive water/shader parity is ported into Rust/C++;
-    // exact float32 4-pass Fake GI bounce runs in C++17 WASM.
-    renderEnabled: false,
+    // C++17 full-parity element shaders + Fake GI run in WASM;
+    // JS world.js still owns cohesive stream ballistic locks, Worthington splash jets, and electric BFS.
+    renderEnabled: true,
     simEnabled: false,
     giEnabled: true,
   };

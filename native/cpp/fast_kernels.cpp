@@ -3,11 +3,36 @@
 
 extern "C" {
 
-// Fast cache-friendly ABGR32 pixel packer (matches HTML5 Canvas ImageData little-endian layout: 0xAABBGGRR).
+static inline int32_t clamp_i32(int32_t v, int32_t lo, int32_t hi) {
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+
+static inline int32_t abs_i32(int32_t v) {
+    return v < 0 ? -v : v;
+}
+
+static inline int32_t is_solid_mat(uint8_t m) {
+    // Matches STATE.SOLID in src/materials.js
+    return (m == 1 || m == 2 || m == 3 || m == 4 || m == 16 || m == 17 ||
+            m == 18 || m == 19 || m == 20 || m == 21 || m == 22 || m == 23 ||
+            m == 25 || m == 28 || m == 29 || m == 31 || m == 32);
+}
+
+static inline int32_t is_gas_mat(uint8_t m) {
+    return (m == 11 || m == 12 || m == 13 || m == 14 || m == 15);
+}
+
+// Full-parity ABGR32 pixel packer mirroring `src/renderer.js` element shaders:
+// Fire blackbody flames, Water depth absorption/caustics/velocity seafoam,
+// Lava incandescent veins + slag crust, Slime glossy gel, Oil rainbow thin-film,
+// Acid boiling fizz/froth, billowing dark charcoal Smoke, bright airy Steam, and Wetness.
 void arcane_cpp_pack_abgr(
     const uint8_t* __restrict ids,
     const uint8_t* __restrict color_var,
+    const uint8_t* __restrict life,
     const uint8_t* __restrict wet,
+    const int16_t* __restrict vel_x,
+    const int16_t* __restrict vel_y,
     const uint8_t* __restrict mat_r,
     const uint8_t* __restrict mat_g,
     const uint8_t* __restrict mat_b,
@@ -26,6 +51,7 @@ void arcane_cpp_pack_abgr(
     uint32_t light_w,
     uint32_t light_h,
     uint32_t ambient_u8,
+    uint32_t tick,
     uint32_t* __restrict out_abgr
 ) {
     if (!ids || !out_abgr || world_w == 0 || world_h == 0) return;
@@ -49,100 +75,167 @@ void arcane_cpp_pack_abgr(
             uint32_t wi = w_row + wx;
             uint8_t m = ids[wi];
 
+            uint32_t tex = (((wx * 37u) ^ (wy * 17u)) & 7u);
+            int32_t bg_r = 16 + (int32_t)tex;
+            int32_t bg_g = 20 + (int32_t)tex;
+            int32_t bg_b = 27 + (int32_t)tex;
+            if (is_sky) { bg_r -= 2; bg_g += 4; bg_b += 12; }
+            else if (is_abyss) { bg_r += 10; bg_b -= 5; }
+            bg_r = clamp_i32(bg_r, 0, 255);
+            bg_g = clamp_i32(bg_g, 0, 255);
+            bg_b = clamp_i32(bg_b, 0, 255);
+
             if (m == 0) {
-                uint32_t tex = (((wx * 37u) ^ (wy * 17u)) & 7u);
-                int32_t br = 16 + (int32_t)tex;
-                int32_t bg = 20 + (int32_t)tex;
-                int32_t bb = 27 + (int32_t)tex;
-                if (is_sky) { br -= 2; bg += 4; bb += 12; }
-                else if (is_abyss) { br += 10; bb -= 5; }
-                if (br < 0) br = 0; else if (br > 255) br = 255;
-                if (bg < 0) bg = 0; else if (bg > 255) bg = 255;
-                if (bb < 0) bb = 0; else if (bb > 255) bb = 255;
-                out_abgr[o_row + vx] = 0xFF000000u | ((uint32_t)bb << 16) | ((uint32_t)bg << 8) | (uint32_t)br;
+                out_abgr[o_row + vx] = 0xFF000000u | ((uint32_t)bg_b << 16) | ((uint32_t)bg_g << 8) | (uint32_t)bg_r;
                 continue;
             }
 
+            int32_t v = (int32_t)color_var[wi] - 128;
             int32_t j = (int32_t)mat_jitter[m];
-            int32_t dv = ((int32_t)color_var[wi] - 128) * j / 128;
+            int32_t dv = (v * j) / 128;
+            int32_t r = clamp_i32((int32_t)mat_r[m] + dv, 0, 255);
+            int32_t g = clamp_i32((int32_t)mat_g[m] + dv, 0, 255);
+            int32_t b = clamp_i32((int32_t)mat_b[m] + dv, 0, 255);
 
-            int32_t br = (int32_t)mat_r[m] + dv;
-            int32_t bg = (int32_t)mat_g[m] + dv;
-            int32_t bb = (int32_t)mat_b[m] + dv;
-            if (br < 0) br = 0; else if (br > 255) br = 255;
-            if (bg < 0) bg = 0; else if (bg > 255) bg = 255;
-            if (bb < 0) bb = 0; else if (bb > 255) bb = 255;
+            bool air_up = wy > 0 && ids[wi - world_w] == 0;
+            bool air_side = (wx > 0 && ids[wi - 1] == 0) || (wx + 1 < world_w && ids[wi + 1] == 0);
+            uint32_t l_val = life ? life[wi] : 0u;
 
-            if (wet && wet[wi]) {
-                uint32_t wv = wet[wi];
-                br -= (br * (int32_t)(wv * 32u / 255u)) / 100;
-                bg -= (bg * (int32_t)(wv * 20u / 255u)) / 100;
-                bb += (int32_t)(wv * 18u / 255u);
-                if (br < 0) br = 0;
-                if (bg < 0) bg = 0;
-                if (bb > 255) bb = 255;
-            }
-
-            // Distinct billowing dark charcoal SMOKE (13) vs bright crisp translucent STEAM (12)
-            if (m == 13u || m == 12u) {
-                uint32_t tex = (((wx * 37u) ^ (wy * 17u)) & 7u);
-                int32_t bg_r = 16 + (int32_t)tex + (is_abyss ? 10 : (is_sky ? -2 : 0));
-                int32_t bg_g = 20 + (int32_t)tex + (is_sky ? 4 : 0);
-                int32_t bg_b = 27 + (int32_t)tex + (is_sky ? 12 : (is_abyss ? -5 : 0));
-                if (m == 13u) {
-                    // Billowing soot ribbons driven by coordinate wave
-                    int32_t wave = (int32_t)(((wx * 5u + wy * 3u) & 31u)) - 16;
-                    int32_t billow = (wave < 0 ? -wave : wave) - 8;
-                    int32_t gr = 38 + billow + (dv >> 1);
-                    int32_t gg = 40 + billow + (dv >> 1);
-                    int32_t gb = 48 + billow + (dv >> 1);
-                    if (gr < 16) gr = 16; if (gg < 16) gg = 16; if (gb < 20) gb = 20;
-                    const int32_t a = 208;
-                    const int32_t ia = 255 - a;
-                    br = (gr * a + bg_r * ia) >> 8;
-                    bg = (gg * a + bg_g * ia) >> 8;
-                    bb = (gb * a + bg_b * ia) >> 8;
+            if (m == 11u) {
+                // FIRE: Multi-stage blackbody flame
+                int32_t flick = (int32_t)((wx * 3u + wy * 5u + tick * 3u) & 7u) - 3;
+                if (l_val > 34u) {
+                    r = 255; g = clamp_i32(242 + flick * 3, 0, 255); b = clamp_i32(178 + flick * 8, 120, 255);
+                } else if (l_val > 16u) {
+                    r = 255; g = clamp_i32(146 + flick * 10, 84, 210); b = clamp_i32(36 + flick * 4, 16, 255);
                 } else {
-                    // Bright, crisp, airy translucent steam vapor
-                    int32_t wisp = (((wx + (wy >> 1)) & 7u) < 2u) ? 20 : 0;
-                    int32_t gr = 220 + (dv >> 2) + wisp;
-                    int32_t gg = 236 + (dv >> 2) + wisp;
-                    int32_t gb = 250 + (dv >> 2) + wisp;
-                    if (gr > 255) gr = 255; if (gg > 255) gg = 255; if (gb > 255) gb = 255;
-                    const int32_t a = 128;
-                    const int32_t ia = 255 - a;
-                    br = (gr * a + bg_r * ia) >> 8;
-                    bg = (gg * a + bg_g * ia) >> 8;
-                    bb = (gb * a + bg_b * ia) >> 8;
+                    int32_t a = clamp_i32((int32_t)l_val * 14, 64, 230);
+                    int32_t ia = 255 - a;
+                    r = (224 * a + bg_r * ia) >> 8;
+                    g = (56 * a + bg_g * ia) >> 8;
+                    b = (18 * a + bg_b * ia) >> 8;
+                }
+            } else if (m == 7u) {
+                // WATER: Translucent depth-shaded water + caustics + velocity-reactive seafoam!
+                bool deep = !air_up && wy > 3 && ids[wi - world_w * 4u] == 7u;
+                int32_t spd = 0;
+                if (vel_x && vel_y) spd = abs_i32(vel_x[wi]) + abs_i32(vel_y[wi]);
+                int32_t caustic = ((((wx + (tick >> 2)) ^ (wy - (tick >> 3))) & 7u) == 0u) ? 18 : 0;
+                int32_t foam = spd > 220 ? clamp_i32(((spd - 210) >> 2) + (int32_t)((wx + wy + tick) & 3u) * 14, 0, 145) : 0;
+                int32_t crest = air_up ? 72 : (air_side ? 36 : 0);
+                int32_t depth_dark = deep ? -22 : 12;
+                int32_t wr = clamp_i32(36 + depth_dark + caustic + crest + foam, 14, 255);
+                int32_t wg = clamp_i32(146 + depth_dark + caustic + crest + ((foam * 5) >> 2), 68, 255);
+                int32_t wb = clamp_i32(224 + (depth_dark >> 1) + (caustic >> 1) + (crest >> 1) + (foam >> 1), 140, 255);
+                int32_t alpha = clamp_i32((deep ? 222 : 178) + (foam >> 1) + (crest >> 1), 0, 248);
+                int32_t ia = 255 - alpha;
+                r = (wr * alpha + bg_r * ia) >> 8;
+                g = (wg * alpha + bg_g * ia) >> 8;
+                b = (wb * alpha + bg_b * ia) >> 8;
+            } else if (m == 10u) {
+                // LAVA: Incandescent convective core + cooling basaltic slag crust with glowing veins
+                bool air_edge = air_up || air_side;
+                uint32_t vein = (wx * 2u + wy * 3u + (tick >> 3)) & 15u;
+                if (air_edge) {
+                    if (vein <= 2u) { r = 255; g = 186; b = 52; }
+                    else { r = 104 + (v & 15); g = 26 + (v & 7); b = 18; }
+                } else {
+                    uint32_t pulse = ((wx >> 1) + (wy >> 1) + (tick >> 4)) & 7u;
+                    bool hot = vein <= 2u || pulse == 0u;
+                    r = hot ? 255 : clamp_i32(224 + (v & 15), 0, 255);
+                    g = hot ? 214 : clamp_i32(86 + (int32_t)pulse * 14 + (v & 15), 48, 255);
+                    b = hot ? 76 : 16 + ((int32_t)pulse << 1);
+                }
+            } else if (m == 30u) {
+                // SLIME: Glossy translucent magenta-violet gel
+                bool stick_wall = (wx > 0 && is_solid_mat(ids[wi - 1]))
+                    || (wx + 1 < world_w && is_solid_mat(ids[wi + 1]))
+                    || (wy > 0 && is_solid_mat(ids[wi - world_w]));
+                int32_t bubble = ((((wx + (wy >> 1)) & 7u) == 1u) && (((wy - (tick >> 4)) & 7u) == 2u)) ? 62 : 0;
+                int32_t spec = (air_up || stick_wall) ? 54 : 0;
+                int32_t sr = clamp_i32(168 + (v >> 1) + spec + bubble, 0, 255);
+                int32_t sg = clamp_i32(68 + (v >> 1) + spec + bubble, 0, 238);
+                int32_t sb = clamp_i32(206 + (v >> 1) + spec + (bubble >> 1), 0, 255);
+                int32_t alpha = (air_up || stick_wall) ? 228 : 186;
+                int32_t ia = 255 - alpha;
+                r = (sr * alpha + bg_r * ia) >> 8;
+                g = (sg * alpha + bg_g * ia) >> 8;
+                b = (sb * alpha + bg_b * ia) >> 8;
+            } else if (m == 8u) {
+                // OIL: Deep glossy petrol-black with animated rainbow thin-film iridescence
+                uint32_t phase = (wx + (wy << 1) + (tick >> 2)) & 31u;
+                int32_t ir_r = 0, ir_g = 0, ir_b = 0;
+                if (phase < 6u) { ir_r = 14; ir_g = 58; ir_b = 72; }
+                else if (phase < 12u) { ir_r = 54; ir_g = 22; ir_b = 70; }
+                else if (phase < 17u) { ir_r = 68; ir_g = 52; ir_b = 18; }
+                int32_t scale = air_up ? 2 : 1;
+                r = clamp_i32(22 + (v & 7) + ir_r * scale + (air_up ? 18 : 0), 0, 210);
+                g = clamp_i32(20 + (v & 7) + ir_g * scale + (air_up ? 16 : 0), 0, 210);
+                b = clamp_i32(28 + (v & 7) + ir_b * scale + (air_up ? 20 : 0), 0, 225);
+            } else if (m == 9u) {
+                // ACID: Boiling neon chartreuse with rapid rising fizz & caustic froth
+                bool touch_corrode = (wy + 1 < world_h && is_solid_mat(ids[wi + world_w]))
+                    || (wx > 0 && is_solid_mat(ids[wi - 1]))
+                    || (wx + 1 < world_w && is_solid_mat(ids[wi + 1]));
+                int32_t fizz = (((wx * 5u + (wy + (tick >> 1)) * 3u) & 15u) == 0u) ? 95 : 0;
+                int32_t froth = touch_corrode ? (48 + (int32_t)((wx + tick * 2u) & 3u) * 18) : 0;
+                int32_t crest = air_up ? 42 : 0;
+                r = clamp_i32(108 + fizz + froth + crest, 0, 248);
+                g = clamp_i32(238 + (fizz >> 1) + (froth >> 2), 0, 255);
+                b = clamp_i32(44 + fizz + froth + (crest >> 1), 0, 210);
+            } else if (m == 13u) {
+                // SMOKE: Billowing dark charcoal soot ribbons
+                int32_t wave = (int32_t)(((wx * 5u + wy * 3u + (tick >> 1)) & 31u)) - 16;
+                int32_t billow = (wave < 0 ? -wave : wave) - 8 + (v >> 1);
+                int32_t gr = clamp_i32(42 + billow, 16, 110);
+                int32_t gg = clamp_i32(44 + billow, 16, 110);
+                int32_t gb = clamp_i32(52 + billow, 20, 120);
+                int32_t alpha = l_val > 0 ? clamp_i32((int32_t)l_val * 2 + 40, 48, 205) : 205;
+                int32_t ia = 255 - alpha;
+                r = (gr * alpha + bg_r * ia) >> 8;
+                g = (gg * alpha + bg_g * ia) >> 8;
+                b = (gb * alpha + bg_b * ia) >> 8;
+            } else if (m == 12u) {
+                // STEAM: Bright, crisp, airy translucent vapor
+                int32_t wisp = (((wx + (wy >> 1) - (tick >> 1)) & 7u) < 2u) ? 20 : 0;
+                int32_t gr = clamp_i32(222 + (v >> 2) + wisp, 0, 255);
+                int32_t gg = clamp_i32(236 + (v >> 2) + wisp, 0, 255);
+                int32_t gb = clamp_i32(250 + (v >> 2) + wisp, 0, 255);
+                int32_t alpha = l_val > 0 ? clamp_i32((int32_t)l_val * 3 + 22, 28, 128) : 128;
+                int32_t ia = 255 - alpha;
+                r = (gr * alpha + bg_r * ia) >> 8;
+                g = (gg * alpha + bg_g * ia) >> 8;
+                b = (gb * alpha + bg_b * ia) >> 8;
+            } else {
+                uint32_t lx = wx >> light_shift;
+                if (lx >= light_w) lx = light_w - 1;
+                uint32_t li = l_row + lx;
+                uint32_t lr = light_r ? light_r[li] : 255u;
+                uint32_t lg = light_g ? light_g[li] : 255u;
+                uint32_t lb = light_b ? light_b[li] : 255u;
+                if (lr < ambient_u8) lr = ambient_u8;
+                if (lg < ambient_u8) lg = ambient_u8;
+                if (lb < ambient_u8) lb = ambient_u8;
+                r = (int32_t)(((uint32_t)r * lr) / 255u);
+                g = (int32_t)(((uint32_t)g * lg) / 255u);
+                b = (int32_t)(((uint32_t)b * lb) / 255u);
+                uint32_t em = mat_emissive[m];
+                if (em > 0) {
+                    uint32_t boost = em * 52u;
+                    r = clamp_i32(r + (int32_t)(((uint32_t)r * boost) / 255u), 0, 255);
+                    g = clamp_i32(g + (int32_t)(((uint32_t)g * boost) / 255u), 0, 255);
+                    b = clamp_i32(b + (int32_t)(((uint32_t)b * boost) / 255u), 0, 255);
                 }
             }
 
-            uint32_t lx = wx >> light_shift;
-            if (lx >= light_w) lx = light_w - 1;
-            uint32_t li = l_row + lx;
-
-            uint32_t lr = light_r ? light_r[li] : 255u;
-            uint32_t lg = light_g ? light_g[li] : 255u;
-            uint32_t lb = light_b ? light_b[li] : 255u;
-            if (lr < ambient_u8) lr = ambient_u8;
-            if (lg < ambient_u8) lg = ambient_u8;
-            if (lb < ambient_u8) lb = ambient_u8;
-
-            uint32_t em = mat_emissive[m];
-            uint32_t r = ((uint32_t)br * lr) / 255u;
-            uint32_t g = ((uint32_t)bg * lg) / 255u;
-            uint32_t b = ((uint32_t)bb * lb) / 255u;
-            if (em > 0) {
-                uint32_t boost = em * 52u;
-                r += ((uint32_t)br * boost) / 255u;
-                g += ((uint32_t)bg * boost) / 255u;
-                b += ((uint32_t)bb * boost) / 255u;
-                if (r > 255u) r = 255u;
-                if (g > 255u) g = 255u;
-                if (b > 255u) b = 255u;
+            if (wet && wet[wi]) {
+                int32_t wv = wet[wi];
+                r = clamp_i32(r - (r * (wv * 32 / 255)) / 100, 0, 255);
+                g = clamp_i32(g - (g * (wv * 20 / 255)) / 100, 0, 255);
+                b = clamp_i32(b + (wv * 18 / 255) + ((((wi + tick) & 31u) == 0u) ? 20 : 0), 0, 255);
             }
 
-            out_abgr[o_row + vx] = 0xFF000000u | (b << 16) | (g << 8) | r;
+            out_abgr[o_row + vx] = 0xFF000000u | ((uint32_t)b << 16) | ((uint32_t)g << 8) | (uint32_t)r;
         }
     }
 }
@@ -161,7 +254,6 @@ void arcane_cpp_gi_blur(
     uint32_t blend_prev_pct
 ) {
     if (lw < 3 || lh < 3) return;
-    // Horizontal pass (3-tap weighted)
     for (uint32_t y = 0; y < lh; ++y) {
         uint32_t row = y * lw;
         tmp_r[row] = r[row]; tmp_g[row] = g[row]; tmp_b[row] = b[row];
@@ -179,7 +271,6 @@ void arcane_cpp_gi_blur(
             tmp_b[i] = (uint8_t)(((uint32_t)b[i - 1] + (uint32_t)b[i] * 2u + (uint32_t)b[i + 1]) >> 2);
         }
     }
-    // Vertical pass + temporal blend with previous frame buffer
     uint32_t keep = blend_prev_pct > 100 ? 100 : blend_prev_pct;
     uint32_t inv = 100u - keep;
     for (uint32_t y = 1; y + 1 < lh; ++y) {
@@ -196,8 +287,7 @@ void arcane_cpp_gi_blur(
     }
 }
 
-// Fast horizontal hydrostatic leveling pass for a single liquid cell at (x, y).
-// Scans up to `max_run` pixels left/right to immediately drop liquid into lower basins.
+// Zero-gap contiguous hydrostatic leveling + waterfall abyss guard (mirrors `src/world.js` `_stepLiquid`).
 int32_t arcane_cpp_hydrostatic_step(
     uint8_t* __restrict ids,
     uint8_t* __restrict color_var,
@@ -214,37 +304,112 @@ int32_t arcane_cpp_hydrostatic_step(
     if (y + 1 >= h) return 0;
     uint32_t idx = y * w + x;
     uint32_t below = idx + w;
-    if (ids[below] == 0) {
+    uint8_t bm = ids[below];
+    if (bm == 0 || is_gas_mat(bm)) {
         ids[below] = liquid_id;
         color_var[below] = color_var[idx];
         stamp[below] = cur_stamp;
-        ids[idx] = 0;
+        ids[idx] = bm;
         stamp[idx] = cur_stamp;
         return 1;
     }
 
+    bool has_fluid_above = (y > 0 && ids[idx - w] == liquid_id);
+    bool on_liquid = (bm == liquid_id);
+
+    int32_t best_x = -1;
+    int32_t best_y = (int32_t)y;
+    int32_t best_score = 9999;
+
     int32_t dirs[2] = { prefer_dir >= 0 ? 1 : -1, prefer_dir >= 0 ? -1 : 1 };
-    for (int d = 0; d < 2; ++d) {
-        int32_t dir = dirs[d];
-        for (int32_t dist = 1; dist <= max_run; ++dist) {
-            int32_t nx = (int32_t)x + dir * dist;
-            if (nx < 0 || nx >= (int32_t)w) break;
-            uint32_t side = y * w + (uint32_t)nx;
-            uint8_t sid = ids[side];
-            if (sid == 0) {
-                uint32_t side_below = side + w;
-                if (ids[side_below] == 0 || dist == max_run) {
-                    ids[side] = liquid_id;
-                    color_var[side] = color_var[idx];
-                    stamp[side] = cur_stamp;
-                    ids[idx] = 0;
-                    stamp[idx] = cur_stamp;
-                    return 1;
+    for (int p = 0; p < 2; ++p) {
+        int32_t d = dirs[p];
+        int32_t first_open_x = -1;
+        for (int32_t step = 1; step <= max_run; ++step) {
+            int32_t tx = (int32_t)x + d * step;
+            if (tx < 1 || tx >= (int32_t)w - 1) break;
+            uint32_t ti = y * w + (uint32_t)tx;
+            uint8_t tm = ids[ti];
+            if (tm == liquid_id) {
+                uint8_t btm = ids[ti + w];
+                if (btm == 0 || is_gas_mat(btm)) {
+                    uint8_t btm2 = (y + 2 < h) ? ids[ti + w * 2u] : 18;
+                    if (btm2 == 0 || is_gas_mat(btm2)) break;
                 }
-            } else if (sid != liquid_id) {
+                continue;
+            }
+            if (tm == 0 || is_gas_mat(tm)) {
+                uint8_t bt = ids[ti + w];
+                if (bt == 0 || is_gas_mat(bt)) {
+                    int32_t score = step - 40;
+                    if (score < best_score) {
+                        best_score = score;
+                        best_x = tx;
+                        best_y = (int32_t)y + 1;
+                    }
+                    break;
+                }
+                // Guard against skimming horizontally across an unsupported waterfall column
+                bool over_abyss = false;
+                if (bt == liquid_id) {
+                    for (uint32_t d2 = 2; d2 <= 24 && y + d2 < h; ++d2) {
+                        uint8_t cm = ids[(y + d2) * w + (uint32_t)tx];
+                        if (cm == 0 || is_gas_mat(cm)) {
+                            uint8_t nm2 = (y + d2 + 1 < h) ? ids[(y + d2 + 1) * w + (uint32_t)tx] : 18;
+                            if (nm2 == 0 || is_gas_mat(nm2)) { over_abyss = true; break; }
+                            continue;
+                        }
+                        if (cm != liquid_id) break;
+                    }
+                }
+                if (over_abyss) {
+                    if (stamp[ti] != cur_stamp) {
+                        int32_t score = step - 24;
+                        if (score < best_score) {
+                            best_score = score;
+                            best_x = tx;
+                            best_y = (int32_t)y;
+                        }
+                    }
+                    break;
+                }
+                if (first_open_x < 0 && stamp[ti] != cur_stamp) {
+                    first_open_x = tx;
+                }
+                if (on_liquid && bt == liquid_id) continue;
+                if (has_fluid_above && first_open_x >= 0) {
+                    int32_t fs = abs_i32(first_open_x - (int32_t)x);
+                    if (fs < best_score) {
+                        best_score = fs;
+                        best_x = first_open_x;
+                        best_y = (int32_t)y;
+                    }
+                }
                 break;
             }
+            break;
         }
+        if (best_x < 0 && first_open_x >= 0 && has_fluid_above) {
+            int32_t fs = abs_i32(first_open_x - (int32_t)x);
+            if (fs < best_score) {
+                best_score = fs;
+                best_x = first_open_x;
+                best_y = (int32_t)y;
+            }
+        }
+    }
+
+    if (best_x >= 0) {
+        uint32_t dest = (uint32_t)best_y * w + (uint32_t)best_x;
+        uint8_t dm = ids[dest];
+        uint8_t dcv = color_var[dest];
+        ids[dest] = liquid_id;
+        color_var[dest] = color_var[idx];
+        stamp[dest] = cur_stamp;
+        ids[idx] = dm;
+        color_var[idx] = dcv;
+        stamp[idx] = cur_stamp;
+        return 1;
     }
     return 0;
 }
