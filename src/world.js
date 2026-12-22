@@ -1742,6 +1742,21 @@ export class PixelWorld {
             if (m === MAT.WATER && origVy >= splashMinVy) {
               this._triggerPoolSplash(hitX, hitY, origVx, origVy, m, stamp, bestX, bestY);
             }
+          } else if (
+            isFluidCohesiveMat &&
+            !belowOpenAir &&
+            !columnOverAbyss &&
+            origVy >= GRAVITY_FP * 2 &&
+            Math.abs(origVx) < 32 &&
+            Math.abs(this.velY[hi]) < GRAVITY_FP
+          ) {
+            // Supported column (solid/pool floor underneath & slow landed water below):
+            // Clear cohesive state so continuous vertical streams never freeze into towers!
+            this.life[destIdx] = 0;
+            this.life[hi] = 0;
+            this.velX[destIdx] = (this.velX[destIdx] + this.velX[hi]) >> 1;
+            this.velY[destIdx] = 0;
+            this.subY[destIdx] = 0;
           } else if (isCohesive || belowOpenAir || columnOverAbyss) {
             // Fellow airborne/cliff-waterfall sibling: blend velocities cleanly, NEVER zero gravity
             // or fall back to flat-floor horizontal dispersion in mid-air!
