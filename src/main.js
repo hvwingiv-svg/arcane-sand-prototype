@@ -122,7 +122,7 @@ export function bootArcaneSandApp(root = document) {
   const renderer = new PixelRenderer(canvas, world, metrics.viewW, metrics.viewH);
   initWasmAccelerator(world).then((wasmCore) => {
     if (wasmCore) {
-      console.info('[Arcane] Rust+C++ WASM core active (37 KB)');
+      console.info('[Arcane] Rust+C++17 WASM Fake-GI active (JS exact water/sim/shaders)');
     }
   });
 

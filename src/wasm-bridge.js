@@ -206,10 +206,12 @@ export async function initWasmAccelerator(world) {
   core.syncFullFromWorld(world);
   window.__arcaneWasm = {
     active: true,
-    engine: 'rust+cpp-wasm',
+    engine: 'rust+cpp-wasm-gi',
     core,
-    renderEnabled: true,
-    simEnabled: true,
+    // Kept false by default until full cohesive water/shader parity is ported into Rust/C++;
+    // exact float32 4-pass Fake GI bounce runs in C++17 WASM.
+    renderEnabled: false,
+    simEnabled: false,
     giEnabled: true,
   };
   return core;
