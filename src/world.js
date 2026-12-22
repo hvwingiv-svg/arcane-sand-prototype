@@ -786,6 +786,10 @@ export class PixelWorld {
     }
     this._pendingExplosions.length = 0;
 
+    // Instant hydrostatic pool equalizer: immediately flatten elevated resting water crests
+    // into lower open basin cells within the same walls (prevents sand-like mounds on pools!).
+    this._instantLevelWater(winMinX, winMinY, winMaxX, winMaxY, stamp);
+
     // Step delayed Worthington splash-back rebound jets ("bloop" cavity collapse)
     if (this._pendingJets.length > 0) {
       this._stepPendingJets(stamp);
@@ -799,6 +803,124 @@ export class PixelWorld {
 
     this.activeChunkCount = activeChunks;
     this.activePixelUpdates = updatedCells;
+  }
+
+  /**
+   * Instant mass-conserving hydrostatic basin equalizer for MAT.WATER:
+   * Moves resting surface crests (`life === 0`, sitting directly on a supported water column)
+   * straight into lower open waterline slots inside the same solid container walls so pouring
+   * or painting water into a pool never piles up into slow-draining mounds.
+   */
+  _instantLevelWater(winMinX, winMinY, winMaxX, winMaxY, stamp) {
+    const W = this.width;
+    const H = this.height;
+    const xMin = Math.max(1, winMinX | 0);
+    const xMax = Math.min(W - 2, winMaxX | 0);
+    const yMin = Math.max(2, winMinY | 0);
+    const yMax = Math.min(H - 3, winMaxY | 0);
+    const maxSpan = 120;
+    const flip = (this.tick & 1) === 1;
+
+    for (let pass = 0; pass < 3; pass++) {
+      let moved = 0;
+      const baseDir = ((pass + (flip ? 1 : 0)) & 1) === 0 ? 1 : -1;
+      const dirs = [baseDir, -baseDir];
+
+      for (let y = yMin; y <= yMax; y++) {
+        const rowOff = y * W;
+        const cRow = (y >> 5) * this.chunksX;
+        for (let xi = xMin; xi <= xMax; xi++) {
+          const x = flip ? (xMax - (xi - xMin)) : xi;
+          const ci = cRow + (x >> 5);
+          if (this.curMinX[ci] > this.curMaxX[ci] && this.nextMinX[ci] > this.nextMaxX[ci]) {
+            continue;
+          }
+          const i = rowOff + x;
+          if (this.mat[i] !== MAT.WATER) continue;
+          if (this.mat[i - W] !== MAT.AIR) continue; // Only top crest of a column
+          if (this.mat[i + W] !== MAT.WATER) continue; // Must sit ON water (never a 1px floor puddle)
+          if (y + 2 >= H || this.mat[i + W * 2] !== MAT.WATER) continue; // Don't scatter tiny 2px puddles on open floors
+          // Never tear apart cohesive blobs actively sliding off a roof or falling fast through air
+          if (this.life[i] === 1 && (Math.abs(this.velX[i]) >= 32 || this.velY[i] >= GRAVITY_FP * 2)) {
+            continue;
+          }
+
+          // Confirm source column rests on a solid floor (not falling over an abyss)
+          let sourceFloorY = -1;
+          for (let d = 2; d <= 52 && y + d < H; d++) {
+            const cm = this.mat[(y + d) * W + x];
+            if (cm === MAT.AIR || MAT_STATE[cm] === STATE.GAS) break;
+            if (cm !== MAT.WATER) { sourceFloorY = y + d; break; }
+          }
+          if (sourceFloorY < 0) continue;
+
+          // Find lowest open pool surface cell within the same solid walls & basin elevation
+          let bestTx = -1;
+          let bestTy = y + 1;
+          for (let p = 0; p < 2; p++) {
+            const dir = dirs[p];
+            for (let step = 1; step <= maxSpan; step++) {
+              const tx = x + dir * step;
+              if (tx < 1 || tx >= W - 1) break;
+              const wallM = this.mat[rowOff + tx];
+              if (MAT_STATE[wallM] === STATE.SOLID || MAT_STATE[wallM] === STATE.POWDER) break;
+              // Never step past a cliff lip into open air (floor must continue underneath tx)
+              if (wallM === MAT.AIR && this.mat[(y + 1) * W + tx] === MAT.AIR && this.mat[(y + 2) * W + tx] === MAT.AIR) {
+                break;
+              }
+              if (this.mat[sourceFloorY * W + tx] === MAT.AIR || MAT_STATE[this.mat[sourceFloorY * W + tx]] === STATE.GAS) {
+                break;
+              }
+
+              let sy = -1;
+              for (let down = 1; down <= 36 && y + down < H - 1; down++) {
+                const cy = y + down;
+                const cm = this.mat[cy * W + tx];
+                if (MAT_STATE[cm] === STATE.SOLID || MAT_STATE[cm] === STATE.POWDER) {
+                  if (down === 1) sy = -2;
+                  break;
+                }
+                if (cm === MAT.WATER) {
+                  sy = cy - 1;
+                  break;
+                }
+              }
+              if (sy === -2 || sy === -1) break;
+              if (sy >= bestTy + 1 && this.mat[sy * W + tx] === MAT.AIR) {
+                const underM = this.mat[(sy + 1) * W + tx];
+                if (underM === MAT.WATER) {
+                  let targetFloorY = -1;
+                  for (let td = 2; td <= 52 && sy + td < H; td++) {
+                    const tcm = this.mat[(sy + td) * W + tx];
+                    if (tcm === MAT.AIR || MAT_STATE[tcm] === STATE.GAS) break;
+                    if (tcm !== MAT.WATER) { targetFloorY = sy + td; break; }
+                  }
+                  if (targetFloorY < 0 || Math.abs(targetFloorY - sourceFloorY) > 12) break;
+                  const tiCheck = sy * W + tx;
+                  if (this.mat[tiCheck - 1] === MAT.WATER || this.mat[tiCheck + 1] === MAT.WATER || step === 1) {
+                    bestTx = tx;
+                    bestTy = sy;
+                  }
+                }
+              }
+            }
+          }
+
+          if (bestTx >= 0 && bestTy >= y + 2) {
+            const ti = bestTy * W + bestTx;
+            this._swap(i, ti, x, y, bestTx, bestTy, stamp);
+            this.life[ti] = 0;
+            this.velX[ti] = 0;
+            this.velY[ti] = 0;
+            this.subX[ti] = 0;
+            this.subY[ti] = 0;
+            this.wake(bestTx, bestTy, 1);
+            moved++;
+          }
+        }
+      }
+      if (moved === 0) break;
+    }
   }
 
   _emitSplash(type, x, y, mat, energy) {
@@ -2382,13 +2504,13 @@ export class PixelWorld {
         // Pouring over a cliff/edge into open air: gravity engages immediately with a natural parabolic waterfall arc!
         this.velY[destIdx] = Math.max(this.velY[destIdx], GRAVITY_FP * 2);
         if (!isThick && disp >= 4 && hasFluidAbove) {
-          this.velX[destIdx] = destDir * Math.min(128, disp * 16);
+          this.velX[destIdx] = destDir * Math.min(96, disp * 12);
         } else {
           this.velX[destIdx] = destDir * Math.min(64, disp * 8);
         }
       } else if (!isThick && disp >= 4 && hasFluidAbove) {
         // Supported flat-floor hydrostatic surge: fast leveling across solid basins without airborne shelf artifacts
-        this.velX[destIdx] = destDir * Math.min(512, disp * 64);
+        this.velX[destIdx] = destDir * Math.min(384, disp * 48);
       }
       return;
     }
@@ -2413,10 +2535,10 @@ export class PixelWorld {
           const behindX = x - d;
           if (behindX >= 0 && behindX < W && this.mat[rowOff + behindX] === m) continue;
 
-          // Walk forward across our own contiguous fragment (up to 28px) to find its leading open edge
+          // Walk forward across our own contiguous fragment (up to 64px) to find its leading open edge
           let selfRun = 0;
           let edgeX = -1;
-          for (let s = 1; s <= 28; s++) {
+          for (let s = 1; s <= 64; s++) {
             const tx = x + d * s;
             if (tx < 1 || tx >= W - 1) break;
             const tm = this.mat[rowOff + tx];
@@ -2441,7 +2563,7 @@ export class PixelWorld {
               // Measure target body's local size & depth so smaller fragments glide into larger pools
               let otherMass = 0;
               let otherDeep = false;
-              for (let k = 0; k < 28; k++) {
+              for (let k = 0; k < 64; k++) {
                 const ox = sx + d * k;
                 if (ox < 1 || ox >= W - 1 || this.mat[rowOff + ox] !== m) break;
                 otherMass++;
