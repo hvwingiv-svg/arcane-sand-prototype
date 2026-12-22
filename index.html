@@ -1,0 +1,993 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="description" content="Arcane Sand — Standalone fullscreen 2D pixel-physics game with symmetric branching biomes, depth-tiered material hardness, and elemental chemistry." />
+  <title>Arcane Sand</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%230f131a'/%3E%3Cpath d='M8 2L13 13H3Z' fill='%23e0a944'/%3E%3Ccircle cx='8' cy='9' r='2' fill='%236eecff'/%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --bg: #0a0d12;
+      --panel: rgba(14, 18, 26, 0.86);
+      --panel-strong: rgba(14, 18, 26, 0.94);
+      --border: rgba(255, 255, 255, 0.14);
+      --fg: #eef3fa;
+      --muted: #9aa9bf;
+      --accent: #e0a944;
+      --accent-fg: #14171d;
+      --target: 28px;
+    }
+    @media (pointer: coarse) {
+      :root { --target: 44px; }
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100dvw;
+      height: 100dvh;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      overflow: hidden;
+      overscroll-behavior: none;
+    }
+    /* Standalone full-viewport game window: ALL HUD & menus live inside #sim-stage */
+    #sim-stage {
+      position: fixed;
+      inset: 0;
+      width: 100dvw;
+      height: 100dvh;
+      background: #000;
+      overflow: hidden;
+      container-type: inline-size;
+    }
+    #sim-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      image-rendering: pixelated;
+      cursor: crosshair;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    /* Top HUD inside game window (safe-area padded) */
+    .hud-top {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      padding: max(8px, env(safe-area-inset-top, 0px))
+               max(10px, env(safe-area-inset-right, 0px))
+               0
+               max(10px, env(safe-area-inset-left, 0px));
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+      pointer-events: none;
+      z-index: 10;
+    }
+    .hud-top-left, .hud-top-right {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 0;
+    }
+    .hud-top-right {
+      align-items: flex-end;
+    }
+    .vital-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 7px 9px;
+      width: 172px;
+      backdrop-filter: blur(6px);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .bar-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .bar-label { width: 26px; color: var(--muted); font-weight: 700; }
+    .bar-track {
+      flex: 1;
+      height: 7px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.14);
+      overflow: hidden;
+    }
+    .bar-fill { height: 100%; border-radius: 999px; transition: width 75ms linear; }
+    #hp-fill { background: #e05a47; width: 100%; }
+    #lev-fill { background: #e6bd57; width: 100%; }
+    .hud-chip {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 4px 8px;
+      font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: var(--fg);
+      backdrop-filter: blur(6px);
+      white-space: nowrap;
+    }
+    #biome-chip { color: #f5d27a; font-weight: 700; width: fit-content; }
+
+    .hud-btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 6px;
+      pointer-events: auto;
+    }
+    .hud-btn {
+      min-block-size: var(--target);
+      min-inline-size: var(--target);
+      padding: 5px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--fg);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      backdrop-filter: blur(6px);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      transition: background 120ms ease, border-color 120ms ease, transform 80ms ease;
+    }
+    .hud-btn:hover { border-color: rgba(255, 255, 255, 0.34); }
+    .hud-btn:active { transform: scale(0.96); }
+    .hud-btn[data-active="true"] {
+      background: var(--accent);
+      color: var(--accent-fg);
+      border-color: var(--accent);
+    }
+    .hud-btn:disabled,
+    .hud-btn[aria-disabled="true"] {
+      opacity: 0.46;
+      color: var(--muted);
+      background: rgba(14, 18, 26, 0.56);
+      border-color: rgba(255, 255, 255, 0.08);
+      cursor: not-allowed;
+      pointer-events: none;
+    }
+
+    .coatings-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 5px;
+      max-width: 320px;
+    }
+    .coat-pill {
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      backdrop-filter: blur(4px);
+    }
+    .coat-clear { color: #c2cfe0; }
+    .coat-oil { color: #f0c282; border-color: #a67842; }
+    .coat-water { color: #8ad2ff; border-color: #368ce0; }
+    .coat-fire { color: #ffb366; border-color: #e86a24; }
+    .coat-acid { color: #a7f578; border-color: #62c433; }
+    .coat-shock { color: #a4f7ff; border-color: #4ad8f5; }
+
+    /* In-game collapsible Menu Overlay */
+    #ingame-menu {
+      position: absolute;
+      top: calc(max(8px, env(safe-area-inset-top, 0px)) + var(--target) + 8px);
+      right: max(10px, env(safe-area-inset-right, 0px));
+      width: min(300px, calc(100dvw - 24px));
+      max-height: calc(100dvh - 110px);
+      overflow-y: auto;
+      background: var(--panel-strong);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      backdrop-filter: blur(10px);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+      z-index: 25;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    #ingame-menu[hidden] { display: none; }
+    .menu-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .menu-title {
+      font-size: 14px;
+      font-weight: 700;
+      margin: 0;
+      color: var(--fg);
+    }
+    .menu-sub {
+      font-size: 12px;
+      color: var(--muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .menu-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .menu-keys {
+      border-top: 1px solid var(--border);
+      padding-top: 8px;
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 10px;
+      line-height: 1.4;
+    }
+    .menu-keys kbd {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid var(--border);
+      color: var(--fg);
+    }
+
+    /* Compact top-right Element Brush icon button & dropdown menu */
+    .brush-icon-btn {
+      padding: 5px 8px;
+      gap: 5px;
+    }
+    .brush-svg {
+      display: block;
+      flex-shrink: 0;
+    }
+    #brush-drawer {
+      position: absolute;
+      top: calc(max(8px, env(safe-area-inset-top, 0px)) + var(--target) + 8px);
+      right: max(10px, env(safe-area-inset-right, 0px));
+      width: min(258px, calc(100dvw - 20px));
+      max-height: min(64dvh, 420px);
+      overflow-y: auto;
+      background: var(--panel-strong);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 8px 10px;
+      backdrop-filter: blur(10px);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.58);
+      z-index: 24;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    #brush-drawer[hidden] { display: none; }
+    .brush-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .brush-head-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--fg);
+    }
+    .brush-head-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .brush-head-actions .hud-btn {
+      min-block-size: 24px;
+      min-inline-size: 24px;
+      padding: 2px 7px;
+      font-size: 11px;
+    }
+    .brush-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .brush-top label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      width: 100%;
+    }
+    .brush-top input[type="range"] { flex: 1; accent-color: var(--accent); }
+    #brush-bar {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 4px;
+    }
+    .brush-chip {
+      min-block-size: 28px;
+      padding: 4px 7px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--fg);
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+      text-align: left;
+    }
+    .brush-chip span:last-child {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .brush-chip[data-active="true"] {
+      border-color: var(--accent);
+      background: rgba(224, 169, 68, 0.22);
+      box-shadow: inset 0 0 0 1px var(--accent);
+    }
+    .swatch {
+      width: 10px;
+      height: 10px;
+      border-radius: 2px;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
+    /* Bottom HUD: Telemetry + In-game 4-slot Wand Hotbar */
+    .hud-bottom {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      padding: 0
+               max(10px, env(safe-area-inset-right, 0px))
+               max(8px, env(safe-area-inset-bottom, 0px))
+               max(10px, env(safe-area-inset-left, 0px));
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 8px;
+      pointer-events: none;
+      z-index: 12;
+    }
+    .probe-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      align-items: flex-start;
+    }
+    #wand-slots {
+      display: flex;
+      align-items: stretch;
+      gap: 6px;
+      pointer-events: auto;
+      max-width: min(820px, calc(100dvw - 220px));
+      overflow-x: auto;
+      scrollbar-width: none;
+      margin: 0 auto;
+    }
+    .wand-slot {
+      min-width: 96px;
+      max-width: 138px;
+      flex: 1 1 0;
+      padding: 6px 8px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--fg);
+      text-align: left;
+      cursor: pointer;
+      backdrop-filter: blur(6px);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .wand-slot[data-active="true"] {
+      border-color: var(--accent);
+      background: rgba(26, 33, 46, 0.94);
+      box-shadow: inset 0 0 0 1px var(--accent);
+    }
+    .wand-slot-top {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+    }
+    .wand-key {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 0 4px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.1);
+    }
+    .wand-name {
+      flex: 1;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .wand-gem { width: 8px; height: 8px; border-radius: 999px; flex-shrink: 0; }
+    .wand-slot-mid {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+    }
+    .wand-spells { display: flex; gap: 3px; }
+    .spell-dot { width: 7px; height: 7px; border-radius: 2px; display: inline-block; }
+    .wand-meta { font-size: 12px; font-family: ui-monospace, monospace; color: var(--muted); }
+    .wand-ammo {
+      font-size: 11px;
+      font-family: ui-monospace, monospace;
+      font-weight: 700;
+      padding: 0 5px;
+      border-radius: 4px;
+      background: rgba(240, 178, 72, 0.18);
+      color: #f6cc78;
+      border: 1px solid rgba(240, 178, 72, 0.42);
+      white-space: nowrap;
+    }
+    .wand-ammo[data-low="true"] {
+      background: rgba(235, 87, 87, 0.24);
+      color: #ff9494;
+      border-color: rgba(235, 87, 87, 0.55);
+    }
+    .wand-mana-track {
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.12);
+      overflow: hidden;
+    }
+    .wand-mana-fill {
+      height: 100%;
+      background: #4cb3ff;
+      border-radius: 999px;
+      transition: width 75ms linear;
+    }
+    .wand-mana-fill[data-recharging="true"] { background: var(--accent); }
+
+    /* Status Toast inside game window */
+    #status-toast {
+      position: absolute;
+      top: calc(max(8px, env(safe-area-inset-top, 0px)) + 44px);
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--accent);
+      background: var(--panel-strong);
+      color: #f7e6bf;
+      font-size: 12px;
+      font-weight: 600;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 160ms ease;
+      z-index: 22;
+      white-space: nowrap;
+    }
+    #status-toast[data-visible="true"] { opacity: 1; }
+
+    /* In-game Translucent Touch Gamepad Overlay (never shrinks canvas) */
+    #touch-deck {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 15;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+    #touch-deck[hidden] { display: none; }
+    .touch-stick {
+      position: absolute;
+      left: max(16px, env(safe-area-inset-left, 0px));
+      bottom: calc(max(14px, env(safe-area-inset-bottom, 0px)) + 68px);
+      width: 108px;
+      height: 108px;
+      border-radius: 999px;
+      background: rgba(14, 18, 26, 0.56);
+      border: 1.5px solid rgba(255, 255, 255, 0.24);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: auto;
+      touch-action: none;
+    }
+    .touch-stick[data-active="true"] { border-color: var(--accent); }
+    .touch-knob {
+      width: 44px;
+      height: 44px;
+      border-radius: 999px;
+      background: rgba(24, 32, 46, 0.9);
+      border: 2px solid var(--accent);
+      pointer-events: none;
+      transition: transform 35ms linear;
+    }
+    .stick-arrow {
+      position: absolute;
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.45);
+      pointer-events: none;
+    }
+    .stick-arrow.up { top: 4px; left: 50%; transform: translateX(-50%); }
+    .stick-arrow.left { left: 6px; top: 50%; transform: translateY(-50%); }
+    .stick-arrow.right { right: 6px; top: 50%; transform: translateY(-50%); }
+
+    .touch-actions {
+      position: absolute;
+      right: max(16px, env(safe-area-inset-right, 0px));
+      bottom: calc(max(14px, env(safe-area-inset-bottom, 0px)) + 68px);
+      display: flex;
+      align-items: flex-end;
+      gap: 10px;
+      pointer-events: auto;
+    }
+    .touch-pad-btn {
+      width: 64px;
+      height: 64px;
+      border-radius: 999px;
+      border: 1.5px solid rgba(255, 255, 255, 0.26);
+      background: rgba(14, 18, 26, 0.65);
+      color: var(--fg);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      touch-action: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+    .touch-pad-btn[data-pressed="true"] {
+      background: var(--accent);
+      color: var(--accent-fg);
+      border-color: var(--accent);
+      transform: scale(0.94);
+    }
+    #touch-equip {
+      position: absolute;
+      right: max(16px, env(safe-area-inset-right, 0px));
+      bottom: calc(max(14px, env(safe-area-inset-bottom, 0px)) + 142px);
+      pointer-events: auto;
+    }
+    #touch-equip[data-ready="true"] {
+      background: var(--accent);
+      color: var(--accent-fg);
+      border-color: var(--accent);
+    }
+
+    @container (max-width: 720px) {
+      .probe-stack { display: none; }
+      .vital-card { width: 146px; padding: 5px 7px; }
+      .wand-slot { min-width: 82px; padding: 5px 6px; }
+      .wand-meta { display: none; }
+    }
+
+    /* Native Modal Wand Inspector inside top layer */
+    dialog#wand-dialog {
+      background: #141a24;
+      color: var(--fg);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      width: min(500px, calc(100dvw - 24px));
+      max-height: 84dvh;
+      overflow-y: auto;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.72);
+    }
+    dialog#wand-dialog::backdrop {
+      background: rgba(6, 9, 14, 0.72);
+      overscroll-behavior: contain;
+    }
+    .insp-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 12px; }
+    .insp-title { font-size: 16px; margin: 0; }
+    .insp-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .insp-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 12px; }
+    .insp-stats > div { background: rgba(255,255,255,0.05); border: 1px solid var(--border); border-radius: 8px; padding: 7px 8px; display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+    .insp-stats span { color: var(--muted); }
+    .insp-list-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-bottom: 6px; }
+    .insp-spells { display: flex; flex-direction: column; gap: 6px; }
+    .insp-spell { display: flex; align-items: flex-start; gap: 8px; padding: 8px; border-radius: 8px; background: rgba(255,255,255,0.05); border: 1px solid var(--border); }
+    .insp-badge { font-family: ui-monospace, monospace; font-size: 12px; font-weight: 700; padding: 2px 6px; border-radius: 5px; border: 1px solid; flex-shrink: 0; }
+    .insp-spell-name { font-size: 12px; font-weight: 600; }
+    .insp-mana { font-weight: 400; color: var(--muted); }
+    .insp-spell-desc { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .dialog-footer { display: flex; justify-content: flex-end; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
+
+    /* Beta Lab & Lights Menu Drawer (inside fullscreen game window) */
+    #beta-lab-drawer {
+      position: absolute;
+      top: calc(max(8px, env(safe-area-inset-top, 0px)) + 44px);
+      right: max(10px, env(safe-area-inset-right, 0px));
+      width: min(332px, calc(100dvw - 20px));
+      max-height: calc(100dvh - 130px);
+      overflow-y: auto;
+      background: var(--panel-strong);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      z-index: 18;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.62);
+      backdrop-filter: blur(8px);
+      font-size: 12px;
+    }
+    #beta-lab-drawer[hidden] { display: none; }
+    .lab-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 8px; }
+    .lab-tabs { display: flex; gap: 4px; flex: 1; }
+    .lab-tab {
+      flex: 1;
+      height: 26px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .lab-tab[data-active="true"] { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+    .lab-pane { display: flex; flex-direction: column; gap: 8px; }
+    .lab-pane[hidden] { display: none; }
+    .lab-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .lab-row label { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; color: var(--fg); }
+    .lab-row input[type="range"] { flex: 1; accent-color: var(--accent); min-width: 90px; }
+    .lab-row input[type="text"], .lab-row select {
+      flex: 1;
+      height: 28px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #10151f;
+      color: var(--fg);
+      padding: 0 8px;
+      font-size: 12px;
+    }
+    .lab-row input[type="color"] { width: 34px; height: 26px; border: 1px solid var(--border); border-radius: 6px; background: transparent; cursor: pointer; }
+    .lab-val { min-width: 68px; text-align: right; color: var(--accent); font-family: ui-monospace, monospace; font-weight: 700; white-space: nowrap; }
+    .lab-btn-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+    .lab-checks { display: flex; flex-wrap: wrap; gap: 10px; padding: 2px 0; }
+    .lab-checks label { display: inline-flex; align-items: center; gap: 5px; width: auto; cursor: pointer; color: var(--fg); }
+    .lab-note { font-size: 11px; color: var(--muted); line-height: 1.35; }
+  </style>
+</head>
+<body>
+  <main id="sim-stage" aria-label="Arcane Sand Fullscreen Game Window">
+    <canvas id="sim-canvas"></canvas>
+
+    <!-- Top In-Game HUD -->
+    <div class="hud-top">
+      <div class="hud-top-left">
+        <div class="vital-card">
+          <div class="bar-row">
+            <span class="bar-label">HP</span>
+            <div class="bar-track"><div id="hp-fill" class="bar-fill"></div></div>
+            <span id="hp-text">100</span>
+          </div>
+          <div class="bar-row">
+            <span class="bar-label">FLY</span>
+            <div class="bar-track"><div id="lev-fill" class="bar-fill"></div></div>
+            <span>LEV</span>
+          </div>
+        </div>
+        <span id="biome-chip" class="hud-chip">Central Nexus Sanctuary · +0m</span>
+      </div>
+
+      <div class="hud-top-right">
+        <div class="hud-btn-row">
+          <button type="button" id="pvp-coming-soon" class="hud-btn" disabled aria-disabled="true" title="Multiplayer PvP is planned for a future build">PvP Coming Soon</button>
+          <button type="button" id="toggle-wandsmith" class="hud-btn" data-active="false">Wandsmith (G)</button>
+          <button type="button" id="toggle-lights" class="hud-btn" data-active="false">Lights</button>
+          <button type="button" id="toggle-lab" class="hud-btn" data-active="false">Beta Lab (L)</button>
+          <button type="button" id="toggle-touch" class="hud-btn" data-active="false" aria-pressed="false">Touch</button>
+          <button type="button" id="toggle-menu" class="hud-btn" data-active="false" aria-expanded="false" aria-controls="ingame-menu">☰ Menu</button>
+          <button type="button" id="mode-brush" class="hud-btn brush-icon-btn" data-active="false" aria-expanded="false" aria-controls="brush-drawer" aria-label="Element Brush" title="Element Brush (B) — Water">
+            <svg class="brush-svg" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M12.9 1.6a1.5 1.5 0 0 1 2.1 2.1l-5.7 5.7-2.1-2.1 5.7-5.7ZM6.2 8.4l2.1 2.1c-.4 1.6-1.5 2.7-3.4 3.1l-2.6.5.9-2.2c.4-1.5 1.4-2.8 3-3.5Z"/></svg>
+            <span id="brush-active-swatch" class="swatch" style="background:#3890ec"></span>
+          </button>
+        </div>
+        <div id="coatings-hud" class="coatings-row"></div>
+      </div>
+    </div>
+
+    <!-- In-Game Collapsible Menu Overlay (all tools live inside the game window) -->
+    <section id="ingame-menu" aria-label="Game Menu" hidden>
+      <div class="menu-header">
+        <div>
+          <h1 class="menu-title">Arcane Sand</h1>
+          <div class="menu-sub">1792×1792 Symmetric · Dynamic GI, Wandsmith &amp; Custom Elements</div>
+        </div>
+        <button type="button" id="close-menu" class="hud-btn" aria-label="Close Menu">✕</button>
+      </div>
+      <div class="menu-grid">
+        <button type="button" id="mode-play" class="hud-btn" data-active="true">Cast Wands</button>
+        <button type="button" id="menu-brush" class="hud-btn" data-active="false">Element Brush</button>
+        <button type="button" id="menu-lab" class="hud-btn" data-active="false">Beta Lab (L)</button>
+        <button type="button" id="inspect-wand" class="hud-btn">Inspect Wand</button>
+        <button type="button" id="forge-wand" class="hud-btn">Wandsmith (G)</button>
+        <button type="button" id="toggle-map" class="hud-btn" data-active="true">Map (M)</button>
+        <button type="button" id="toggle-chunks" class="hud-btn" data-active="false">Chunks (C)</button>
+        <button type="button" id="toggle-fullscreen" class="hud-btn" data-active="false">Fullscreen</button>
+        <button type="button" id="reset-world" class="hud-btn">New World</button>
+      </div>
+      <div class="menu-keys">
+        <span><kbd>A</kbd><kbd>D</kbd> Move</span>
+        <span><kbd>W</kbd>/<kbd>Space</kbd> Fly Up</span>
+        <span><kbd>LMB</kbd> Cast / Place</span>
+        <span><kbd>RMB</kbd> Paint / Erase Light</span>
+        <span><kbd>1</kbd>–<kbd>6</kbd> Wands</span>
+        <span><kbd>G</kbd> Wandsmith</span>
+        <span><kbd>E</kbd> Equip</span>
+        <span><kbd>Q</kbd> Swap</span>
+        <span><kbd>B</kbd> Brush</span>
+        <span><kbd>L</kbd> Lab</span>
+        <span><kbd>Esc</kbd> Menu</span>
+      </div>
+    </section>
+
+    <!-- Beta Lab & Wandsmith Drawer: Lights, Physics, Elements & Gunsmith for Wands -->
+    <section id="beta-lab-drawer" aria-label="Beta Lab Controls" hidden>
+      <div class="lab-head">
+        <div class="lab-tabs" role="tablist">
+          <button type="button" class="lab-tab" data-lab-tab="wandsmith" data-active="false">Wandsmith</button>
+          <button type="button" class="lab-tab" data-lab-tab="elements" data-active="false">Elements</button>
+          <button type="button" class="lab-tab" data-lab-tab="lights" data-active="true">Lights</button>
+          <button type="button" class="lab-tab" data-lab-tab="physics" data-active="false">Physics</button>
+        </div>
+        <button type="button" id="close-lab" class="hud-btn" aria-label="Close Beta Lab">✕</button>
+      </div>
+
+      <!-- TAB 0: WANDSMITH ("GUNSMITH FOR WANDS") -->
+      <div id="lab-pane-wandsmith" class="lab-pane" hidden>
+        <div class="lab-note">Craft pure precision wands — aim &amp; swap elements to time deliberate reactions.</div>
+        <div class="lab-btn-grid">
+          <button type="button" class="hud-btn ws-preset" data-preset="storm">Hydro Precision</button>
+          <button type="button" class="hud-btn ws-preset" data-preset="magma">Ember Lance</button>
+          <button type="button" class="hud-btn ws-preset" data-preset="acidbore">Acid Lancet</button>
+          <button type="button" class="hud-btn ws-preset" data-preset="napalm">Steam Cloud</button>
+        </div>
+        <div class="lab-row">
+          <label>Wand Name <input id="ws-name" type="text" value="Hydro Precision" maxlength="26" /></label>
+          <input id="ws-gem" type="color" value="#2e9bff" title="Wand Crystal Color" />
+        </div>
+        <div class="lab-row">
+          <label>Delivery
+            <select id="ws-chassis">
+              <option value="stream" selected>Elemental Stream (Continuous Jet)</option>
+              <option value="bolt">Arcane Jet (Fast Precision)</option>
+              <option value="orb">Arcing Surge (Lobbed Stream)</option>
+              <option value="shotgun">Scatter Spray (Multi-Jet)</option>
+              <option value="bouncer">Ricochet Stream (Bouncing)</option>
+              <option value="cluster">Cluster Burst (Splits on Hit)</option>
+            </select>
+          </label>
+        </div>
+        <div class="lab-row">
+          <label>Core Element
+            <select id="ws-core"></select>
+          </label>
+        </div>
+        <div class="lab-row">
+          <label>Trail / 2nd
+            <select id="ws-trail"></select>
+          </label>
+        </div>
+        <div class="lab-row">
+          <label>Warhead
+            <select id="ws-impact">
+              <option value="electrify">Voltaic Surge (Electrify)</option>
+              <option value="splash">Burst / Coat (No Rock Dmg)</option>
+              <option value="blast">Explosive Breach (Crater)</option>
+              <option value="bore">Tunnel Bore (Drills Rock)</option>
+              <option value="ignite">Ignite / Combust</option>
+              <option value="kinetic">Kinetic Shove</option>
+            </select>
+          </label>
+        </div>
+        <div class="lab-row">
+          <label>Velocity <input id="ws-speed" type="range" min="120" max="620" step="10" value="280" /><span id="ws-speed-val" class="lab-val">280</span></label>
+        </div>
+        <div class="lab-row">
+          <label>Gravity Arc <input id="ws-gravity" type="range" min="0" max="420" step="10" value="190" /><span id="ws-gravity-val" class="lab-val">190</span></label>
+        </div>
+        <div class="lab-row">
+          <label>Payload Size <input id="ws-radius" type="range" min="2" max="12" value="7" /><span id="ws-radius-val" class="lab-val">7 px</span></label>
+        </div>
+        <div class="lab-row">
+          <label>Pellets <input id="ws-pellets" type="range" min="1" max="6" value="1" /><span id="ws-pellets-val" class="lab-val">1x</span></label>
+        </div>
+        <div class="lab-row">
+          <label>Fire Delay <input id="ws-delay" type="range" min="3" max="45" value="16" /><span id="ws-delay-val" class="lab-val">0.16s</span></label>
+        </div>
+        <div class="lab-row">
+          <label>Spread <input id="ws-spread" type="range" min="0" max="24" value="3" /><span id="ws-spread-val" class="lab-val">3°</span></label>
+        </div>
+        <div class="lab-checks">
+          <label><input id="ws-temporary" type="checkbox" /> Temporary Wand (Breaks at 0 Ammo)</label>
+        </div>
+        <div id="ws-ammo-row" class="lab-row" style="opacity:0.45">
+          <label>Ammo <input id="ws-ammo" type="range" min="1" max="100" value="12" disabled /><span id="ws-ammo-val" class="lab-val">Unlimited</span></label>
+        </div>
+        <div id="ws-summary" class="lab-note">Lobbed Orb · Steam core · Voltaic Surge · Permanent</div>
+        <button type="button" id="ws-forge-btn" class="hud-btn" data-active="true">Forge &amp; Equip Wand</button>
+      </div>
+
+      <!-- TAB 1: REAL-TIME POINT & AREA LIGHTS + FAKE GI -->
+      <div id="lab-pane-lights" class="lab-pane">
+        <div class="lab-note">Click canvas to place lights (Right-Click removes nearest). Cavern stays dark until you light it!</div>
+        <div class="lab-btn-grid">
+          <button type="button" id="light-mode-point" class="hud-btn" data-active="false">+ Point Light</button>
+          <button type="button" id="light-mode-area" class="hud-btn" data-active="false">+ Area Light</button>
+          <button type="button" id="light-mode-erase" class="hud-btn" data-active="false">Erase Light</button>
+          <button type="button" id="light-mode-done" class="hud-btn" data-active="true">Done (Play)</button>
+        </div>
+        <div class="lab-row">
+          <label>Color <input id="light-color" type="color" value="#ffdfa0" /></label>
+        </div>
+        <div class="lab-row">
+          <label>Radius <input id="light-radius" type="range" min="40" max="320" value="180" /><span id="light-radius-val" class="lab-val">180</span></label>
+        </div>
+        <div class="lab-row">
+          <label>Intensity <input id="light-intensity" type="range" min="40" max="260" value="150" /><span id="light-intensity-val" class="lab-val">1.5</span></label>
+        </div>
+        <div class="lab-row">
+          <label>Area Penumbra <input id="light-area" type="range" min="12" max="55" value="28" /><span id="light-area-val" class="lab-val">2.8</span></label>
+        </div>
+        <div class="lab-row">
+          <label>Fake GI Bounce <input id="light-gi" type="range" min="0" max="120" value="78" /><span id="light-gi-val" class="lab-val">78%</span></label>
+        </div>
+        <div class="lab-row">
+          <label>Darkness <input id="light-darkness" type="range" min="0" max="96" value="86" /><span id="light-darkness-val" class="lab-val">86%</span></label>
+        </div>
+        <div class="lab-checks">
+          <label><input id="light-enabled" type="checkbox" checked /> Shadows &amp; GI</label>
+          <label><input id="light-emissives" type="checkbox" checked /> Emissive Particles</label>
+        </div>
+        <div class="lab-btn-grid">
+          <button type="button" id="light-clear-all" class="hud-btn">Clear Lights</button>
+          <button type="button" id="light-add-spawn" class="hud-btn">Light at Player</button>
+        </div>
+        <div id="light-count-note" class="lab-note">1 placed light active</div>
+      </div>
+
+      <!-- TAB 2: BETA WATER CLUMPING & FLUID PHYSICS SLIDERS -->
+      <div id="lab-pane-physics" class="lab-pane" hidden>
+        <div class="lab-note">Tune live fluid cohesion &amp; droplet wetting behavior in real time.</div>
+        <div class="lab-row">
+          <label>Water Clumping <input id="slider-clumping" type="range" min="0" max="100" value="72" /><span id="slider-clumping-val" class="lab-val">72%</span></label>
+        </div>
+        <div class="lab-row">
+          <label>Drop Soak Max <input id="slider-soak" type="range" min="0" max="4" value="1" /><span id="slider-soak-val" class="lab-val">1 px</span></label>
+        </div>
+        <div class="lab-note">Higher clumping holds water streams &amp; pools tightly together. Drop Soak absorbs lone 1-2px drops so they darken and wet surfaces instead of bouncing.</div>
+      </div>
+
+      <!-- TAB 3: MATERIAL PROPERTY EDITOR & CUSTOM ELEMENT CREATOR -->
+      <div id="lab-pane-elements" class="lab-pane" hidden>
+        <div class="lab-row">
+          <label>Element
+            <select id="mat-select"></select>
+          </label>
+        </div>
+        <div class="lab-row">
+          <label>Name <input id="mat-name" type="text" value="Mercury" maxlength="20" /></label>
+          <input id="mat-color" type="color" value="#9cc6e8" title="Element Color" />
+        </div>
+        <div class="lab-row">
+          <label>State
+            <select id="mat-state">
+              <option value="3">Liquid</option>
+              <option value="2">Powder</option>
+              <option value="1">Solid</option>
+              <option value="4">Gas</option>
+            </select>
+          </label>
+        </div>
+        <div class="lab-row">
+          <label>Viscosity <input id="mat-visc" type="range" min="0" max="100" step="1" value="20" /><span id="mat-visc-val" class="lab-val">20% · Light</span></label>
+        </div>
+        <div class="lab-row">
+          <label>Sticky Web <input id="mat-sticky" type="range" min="0" max="100" step="5" value="0" /><span id="mat-sticky-val" class="lab-val">Off</span></label>
+        </div>
+        <div class="lab-row">
+          <label>Density <input id="mat-weight" type="range" min="-50" max="2500" step="5" value="1355" /><span id="mat-weight-val" class="lab-val">13.55 g/cm³</span></label>
+        </div>
+        <div id="mat-density-note" class="lab-note">≈ 3,206 g per US cup (Water = 1.00 g/cm³ · 237 g/cup)</div>
+        <div class="lab-row">
+          <label>Hardness <input id="mat-hard" type="range" min="0" max="12" value="1" /><span id="mat-hard-val" class="lab-val">1</span></label>
+        </div>
+        <div class="lab-row">
+          <label>Light Emit <input id="mat-emissive" type="range" min="0" max="3" value="0" /><span id="mat-emissive-val" class="lab-val">None</span></label>
+        </div>
+        <div class="lab-checks">
+          <label><input id="mat-flammable" type="checkbox" /> Flammable</label>
+          <label><input id="mat-conductive" type="checkbox" checked /> Conductive</label>
+          <label><input id="mat-translucent" type="checkbox" /> Translucent</label>
+        </div>
+        <button type="button" id="mat-apply-btn" class="hud-btn" data-active="true">Create &amp; Equip Element</button>
+        <div id="mat-slots-note" class="lab-note">8 custom element slots available</div>
+      </div>
+    </section>
+
+    <!-- Compact Top-Right Element Brush Dropdown Menu -->
+    <section id="brush-drawer" aria-label="Element Brush Dropdown" hidden>
+      <div class="brush-head">
+        <span class="brush-head-title">Element Brush</span>
+        <div class="brush-head-actions">
+          <button type="button" id="brush-cast-btn" class="hud-btn" title="Switch back to Cast Wands">Cast</button>
+          <button type="button" id="close-brush" class="hud-btn" aria-label="Close Element Menu">✕</button>
+        </div>
+      </div>
+      <div class="brush-top">
+        <label>
+          Size
+          <input id="brush-size" type="range" min="4" max="28" value="10" />
+        </label>
+      </div>
+      <div id="brush-bar"></div>
+    </section>
+
+    <!-- Status Toast -->
+    <div id="status-toast" role="status" aria-live="polite"></div>
+
+    <!-- In-Game Translucent Touch Gamepad Overlay -->
+    <section id="touch-deck" aria-label="Touch Controls" hidden>
+      <div id="touch-stick" class="touch-stick" role="application" aria-label="Move and Levitate Joystick" data-active="false">
+        <span class="stick-arrow up" aria-hidden="true">▲</span>
+        <span class="stick-arrow left" aria-hidden="true">◀</span>
+        <span class="stick-arrow right" aria-hidden="true">▶</span>
+        <div id="touch-knob" class="touch-knob"></div>
+      </div>
+      <button type="button" id="touch-equip" class="hud-btn" data-ready="false">Equip Wand</button>
+      <div class="touch-actions">
+        <button type="button" id="touch-fly" class="touch-pad-btn" data-pressed="false" aria-label="Levitate and Jump">▲ FLY</button>
+        <button type="button" id="touch-cast" class="touch-pad-btn" data-pressed="false" aria-label="Cast Active Wand">CAST</button>
+      </div>
+    </section>
+
+    <!-- Bottom In-Game HUD: Probe + 4-Slot Wand Hotbar -->
+    <div class="hud-bottom">
+      <div class="probe-stack">
+        <span id="hover-probe" class="hud-chip">Air</span>
+        <span id="hud-stats" class="hud-chip">60 FPS</span>
+      </div>
+      <div id="wand-slots" aria-label="Equipped Wands"></div>
+      <div style="width:92px" aria-hidden="true"></div>
+    </div>
+
+    <!-- Native Modal Wand Inspector -->
+    <dialog id="wand-dialog" closedby="any" aria-labelledby="wand-dialog-title">
+      <div id="wand-dialog-body"></div>
+      <div class="dialog-footer">
+        <button type="button" id="wand-dialog-close" class="hud-btn" autofocus>Close</button>
+      </div>
+    </dialog>
+  </main>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
