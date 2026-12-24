@@ -92,7 +92,7 @@ export function bootArcaneSandApp(root = document) {
     // Keep crisp pixel-art scale across phones (landscape/portrait), tablets & wide monitors
     // without letterboxing or stretching: match exact device aspect ratio!
     const shortCss = Math.min(cssW, cssH);
-    const shortSim = Math.max(320, Math.min(432, Math.round(shortCss * 0.78)));
+    const shortSim = Math.max(280, Math.min(380, Math.round(shortCss * 0.68)));
     let viewW, viewH;
     if (cssW >= cssH) {
       viewH = shortSim;
@@ -1367,10 +1367,10 @@ export function bootArcaneSandApp(root = document) {
         brushVx *= 0.82;
         brushVy *= 0.82;
       }
-      const rx0 = sim.camX - 160;
-      const ry0 = sim.camY - 128;
-      const rx1 = sim.camX + sim.viewW + 160;
-      const ry1 = sim.camY + sim.viewH + 128;
+      const rx0 = sim.camX - 48;
+      const ry0 = sim.camY - 48;
+      const rx1 = sim.camX + sim.viewW + 48;
+      const ry1 = sim.camY + sim.viewH + 48;
       const wasmState = window.__arcaneWasm;
       if (wasmState && wasmState.active && wasmState.simEnabled && wasmState.core) {
         wasmState.core.stepRegion(world, rx0, ry0, rx1, ry1);

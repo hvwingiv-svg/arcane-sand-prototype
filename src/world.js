@@ -820,17 +820,46 @@ export class PixelWorld {
     const yMax = Math.min(H - 3, winMaxY | 0);
     const maxSpan = 120;
     const flip = (this.tick & 1) === 1;
+    const cMinX = Math.max(0, xMin >> 5);
+    const cMaxX = Math.min(this.chunksX - 1, xMax >> 5);
+    const cMinY = Math.max(0, yMin >> 5);
+    const cMaxY = Math.min(this.chunksY - 1, yMax >> 5);
 
-    for (let pass = 0; pass < 3; pass++) {
+    // Precompute active bounding box & per-row dirty span flags (avoids scanning empty air!)
+    let actMinX = W, actMaxX = -1, actMinY = H, actMaxY = -1;
+    let hasActiveChunk = false;
+    for (let cy = cMinY; cy <= cMaxY; cy++) {
+      const cRow = cy * this.chunksX;
+      for (let cx = cMinX; cx <= cMaxX; cx++) {
+        const ci = cRow + cx;
+        if (this.curMinX[ci] > this.curMaxX[ci] && this.nextMinX[ci] > this.nextMaxX[ci]) continue;
+        hasActiveChunk = true;
+        const rMinX = this.curMinX[ci] <= this.curMaxX[ci] ? this.curMinX[ci] : (cx << 5);
+        const rMaxX = this.curMinX[ci] <= this.curMaxX[ci] ? this.curMaxX[ci] : ((cx << 5) + 31);
+        const rMinY = this.curMinY[ci] <= this.curMaxY[ci] ? this.curMinY[ci] : (cy << 5);
+        const rMaxY = this.curMinY[ci] <= this.curMaxY[ci] ? this.curMaxY[ci] : ((cy << 5) + 31);
+        if (rMinX < actMinX) actMinX = rMinX;
+        if (rMaxX > actMaxX) actMaxX = rMaxX;
+        if (rMinY < actMinY) actMinY = rMinY;
+        if (rMaxY > actMaxY) actMaxY = rMaxY;
+      }
+    }
+    if (!hasActiveChunk) return;
+    const scanX0 = Math.max(xMin, actMinX);
+    const scanX1 = Math.min(xMax, actMaxX);
+    const scanY0 = Math.max(yMin, actMinY);
+    const scanY1 = Math.min(yMax, actMaxY);
+
+    for (let pass = 0; pass < 2; pass++) {
       let moved = 0;
       const baseDir = ((pass + (flip ? 1 : 0)) & 1) === 0 ? 1 : -1;
       const dirs = [baseDir, -baseDir];
 
-      for (let y = yMin; y <= yMax; y++) {
+      for (let y = scanY0; y <= scanY1; y++) {
         const rowOff = y * W;
         const cRow = (y >> 5) * this.chunksX;
-        for (let xi = xMin; xi <= xMax; xi++) {
-          const x = flip ? (xMax - (xi - xMin)) : xi;
+        for (let xi = scanX0; xi <= scanX1; xi++) {
+          const x = flip ? (scanX1 - (xi - scanX0)) : xi;
           const ci = cRow + (x >> 5);
           if (this.curMinX[ci] > this.curMaxX[ci] && this.nextMinX[ci] > this.nextMaxX[ci]) {
             continue;
@@ -839,9 +868,15 @@ export class PixelWorld {
           if (this.mat[i] !== MAT.WATER) continue;
           if (this.mat[i - W] !== MAT.AIR) continue; // Only top crest of a column
           if (this.mat[i + W] !== MAT.WATER) continue; // Must sit ON water (never a 1px floor puddle)
-          if (y + 2 >= H || this.mat[i + W * 2] !== MAT.WATER) continue; // Don't scatter tiny 2px puddles on open floors
-          // Never tear apart cohesive blobs actively sliding off a roof or falling fast through air
+          if (y + 2 >= H || this.mat[i + W * 2] !== MAT.WATER) continue; // Skip tiny 2px open-floor puddles
+          // Skip fast cohesive blobs sliding off a roof or falling through mid-air
           if (this.life[i] === 1 && (Math.abs(this.velX[i]) >= 32 || this.velY[i] >= GRAVITY_FP * 2)) {
+            continue;
+          }
+          // O(1) fast-skip: flat pool interior with water neighbors left/right
+          if (this.mat[i - 1] === MAT.WATER && this.mat[i + 1] === MAT.WATER &&
+              this.mat[i + W - 1] === MAT.WATER && this.mat[i + W + 1] === MAT.WATER &&
+              this.mat[i - 2] === MAT.WATER && this.mat[i + 2] === MAT.WATER) {
             continue;
           }
 
@@ -864,24 +899,22 @@ export class PixelWorld {
               if (tx < 1 || tx >= W - 1) break;
               const wallM = this.mat[rowOff + tx];
               if (MAT_STATE[wallM] === STATE.SOLID || MAT_STATE[wallM] === STATE.POWDER) break;
-              // Never step past a cliff lip into open air (floor must continue underneath tx)
               if (wallM === MAT.AIR && this.mat[(y + 1) * W + tx] === MAT.AIR && this.mat[(y + 2) * W + tx] === MAT.AIR) {
                 break;
               }
-              if (this.mat[sourceFloorY * W + tx] === MAT.AIR || MAT_STATE[this.mat[sourceFloorY * W + tx]] === STATE.GAS) {
-                break;
-              }
+              const floorM = this.mat[sourceFloorY * W + tx];
+              if (floorM === MAT.AIR || MAT_STATE[floorM] === STATE.GAS) break;
 
               let sy = -1;
               for (let down = 1; down <= 36 && y + down < H - 1; down++) {
-                const cy = y + down;
-                const cm = this.mat[cy * W + tx];
+                const cy2 = y + down;
+                const cm = this.mat[cy2 * W + tx];
                 if (MAT_STATE[cm] === STATE.SOLID || MAT_STATE[cm] === STATE.POWDER) {
                   if (down === 1) sy = -2;
                   break;
                 }
                 if (cm === MAT.WATER) {
-                  sy = cy - 1;
+                  sy = cy2 - 1;
                   break;
                 }
               }

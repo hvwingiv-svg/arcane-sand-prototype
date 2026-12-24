@@ -796,16 +796,32 @@ export class PixelRenderer {
       }
     }
 
+    // Frustum culling bounds for particles, flashes & ripples (never draw off-screen effects)
+    let culled = 0;
+    const cullL = camX - 8;
+    const cullR = camX + vw + 8;
+    const cullT = camY - 8;
+    const cullB = camY + vh + 8;
+
     for (const pt of sim.particles) {
+      const pad = pt.size * 0.5;
+      if (pt.x + pad < cullL || pt.x - pad > cullR || pt.y + pad < cullT || pt.y - pad > cullB) {
+        culled++;
+        continue;
+      }
       ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
       ctx.fillStyle = pt.color;
-      ctx.fillRect(pt.x - pt.size * 0.5, pt.y - pt.size * 0.5, pt.size, pt.size);
+      ctx.fillRect(pt.x - pad, pt.y - pad, pt.size, pt.size);
     }
     ctx.globalAlpha = 1;
 
     for (const f of sim.flashes) {
       const t = Math.max(0, f.life / f.maxLife);
       const rad = Math.max(2, f.r * (1.15 - t * 0.3));
+      if (f.x + rad < camX || f.x - rad > camX + vw || f.y + rad < camY || f.y - rad > camY + vh) {
+        culled++;
+        continue;
+      }
       const grad = ctx.createRadialGradient(f.x, f.y, 0.5, f.x, f.y, rad);
       grad.addColorStop(0, f.color);
       grad.addColorStop(1, 'rgba(0,0,0,0)');
@@ -816,6 +832,10 @@ export class PixelRenderer {
     if (sim.ripples && sim.ripples.length > 0) {
       ctx.lineWidth = 1.0;
       for (const rp of sim.ripples) {
+        if (rp.x + rp.r < camX || rp.x - rp.r > camX + vw || rp.y + rp.r < camY || rp.y - rp.r > camY + vh) {
+          culled++;
+          continue;
+        }
         const t = Math.max(0, rp.life / rp.maxLife);
         ctx.globalAlpha = t * 0.85;
         ctx.strokeStyle = rp.color;
@@ -824,6 +844,7 @@ export class PixelRenderer {
         ctx.stroke();
       }
     }
+    this.lastCulledCount = culled;
     ctx.globalAlpha = 1;
 
     // 7. World-space Brush Ring or Crosshair Reticle
