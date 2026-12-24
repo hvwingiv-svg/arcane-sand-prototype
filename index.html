@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="description" content="Arcane Sand — Standalone fullscreen 2D pixel-physics game with symmetric branching biomes, depth-tiered material hardness, and elemental chemistry." />
   <title>Arcane Sand</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%230f131a'/%3E%3Cpath d='M8 2L13 13H3Z' fill='%23e0a944'/%3E%3Ccircle cx='8' cy='9' r='2' fill='%236eecff'/%3E%3C/svg%3E" />
@@ -584,9 +584,108 @@
 
     @container (max-width: 720px) {
       .probe-stack { display: none; }
-      .vital-card { width: 146px; padding: 5px 7px; }
-      .wand-slot { min-width: 82px; padding: 5px 6px; }
+      .vital-card { width: 126px; padding: 4px 6px; }
+      .bar-row { font-size: 10px; gap: 4px; }
+      .bar-label { width: 22px; }
+      .bar-track { height: 5px; }
+      .hud-btn { padding: 4px 7px; font-size: 10.5px; }
+      .wand-slot { min-width: 72px; max-width: 108px; padding: 4px 5px; }
+      .wand-name, .wand-key { font-size: 10.5px; }
+      .wand-ammo { font-size: 9.5px; padding: 0 3px; }
       .wand-meta { display: none; }
+      #biome-chip { font-size: 10px; padding: 2px 6px; }
+    }
+
+    @media (max-width: 560px), (max-height: 500px) {
+      html, body {
+        -webkit-text-size-adjust: 100%;
+        text-size-adjust: 100%;
+      }
+      .hud-top {
+        padding: max(4px, env(safe-area-inset-top, 0px))
+                 max(6px, env(safe-area-inset-right, 0px))
+                 2px
+                 max(6px, env(safe-area-inset-left, 0px));
+        gap: 4px;
+      }
+      .vital-card {
+        width: 104px;
+        padding: 3px 5px;
+        border-radius: 7px;
+      }
+      .bar-row { font-size: 9.5px; gap: 3px; }
+      .bar-label { width: 20px; }
+      .bar-track { height: 4px; }
+      .hud-btn {
+        padding: 3px 6px;
+        font-size: 10px;
+        border-radius: 6px;
+      }
+      .hud-actions { gap: 4px; }
+      .probe-stack { display: none; }
+      #biome-chip { font-size: 9.5px; padding: 2px 5px; }
+
+      #wand-slots, .wand-hotbar {
+        max-width: calc(100dvw - 12px);
+        gap: 4px;
+      }
+      .wand-slot {
+        min-width: 64px;
+        max-width: 94px;
+        padding: 3px 5px;
+        border-radius: 7px;
+      }
+      .wand-name, .wand-key { font-size: 9.5px; }
+      .wand-ammo { font-size: 9px; padding: 0 3px; }
+      .wand-meta { display: none; }
+      .wand-mana-track { height: 3px; }
+
+      #ingame-menu {
+        width: min(260px, calc(100dvw - 16px));
+        max-height: calc(100dvh - 58px);
+        padding: 8px;
+        font-size: 11px;
+      }
+      #brush-drawer {
+        width: min(220px, calc(100dvw - 16px));
+        max-height: calc(100dvh - 64px);
+        padding: 6px 8px;
+      }
+      .brush-pill { padding: 3px 5px; font-size: 10px; }
+
+      .touch-stick {
+        left: max(10px, env(safe-area-inset-left, 0px));
+        bottom: calc(max(8px, env(safe-area-inset-bottom, 0px)) + 52px);
+        width: 76px;
+        height: 76px;
+      }
+      .touch-knob { width: 32px; height: 32px; }
+      .stick-arrow { font-size: 9px; }
+
+      .touch-actions {
+        right: max(10px, env(safe-area-inset-right, 0px));
+        bottom: calc(max(8px, env(safe-area-inset-bottom, 0px)) + 52px);
+        gap: 6px;
+      }
+      .touch-pad-btn {
+        width: 48px;
+        height: 48px;
+        font-size: 10px;
+      }
+      #touch-equip {
+        right: max(10px, env(safe-area-inset-right, 0px));
+        bottom: calc(max(8px, env(safe-area-inset-bottom, 0px)) + 108px);
+      }
+      #status-toast {
+        top: calc(max(4px, env(safe-area-inset-top, 0px)) + 36px);
+        padding: 4px 8px;
+        font-size: 10.5px;
+      }
+      dialog#wand-dialog {
+        padding: 12px;
+        width: min(460px, calc(100dvw - 16px));
+        max-height: 88dvh;
+      }
     }
 
     /* Native Modal Wand Inspector inside top layer */

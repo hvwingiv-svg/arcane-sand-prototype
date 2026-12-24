@@ -92,7 +92,7 @@ export function bootArcaneSandApp(root = document) {
     // Keep crisp pixel-art scale across phones (landscape/portrait), tablets & wide monitors
     // without letterboxing or stretching: match exact device aspect ratio!
     const shortCss = Math.min(cssW, cssH);
-    const shortSim = Math.max(256, Math.min(432, Math.round(shortCss * 0.56)));
+    const shortSim = Math.max(320, Math.min(432, Math.round(shortCss * 0.78)));
     let viewW, viewH;
     if (cssW >= cssH) {
       viewH = shortSim;
