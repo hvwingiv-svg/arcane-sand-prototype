@@ -584,19 +584,20 @@
 
     @container (max-width: 720px) {
       .probe-stack { display: none; }
-      .vital-card { width: 126px; padding: 4px 6px; }
-      .bar-row { font-size: 10px; gap: 4px; }
-      .bar-label { width: 22px; }
-      .bar-track { height: 5px; }
-      .hud-btn { padding: 4px 7px; font-size: 10.5px; }
-      .wand-slot { min-width: 72px; max-width: 108px; padding: 4px 5px; }
-      .wand-name, .wand-key { font-size: 10.5px; }
-      .wand-ammo { font-size: 9.5px; padding: 0 3px; }
+      .vital-card { width: 112px; padding: 3px 5px; gap: 3px; }
+      .bar-row { font-size: 9.5px; gap: 4px; }
+      .bar-label { width: 20px; }
+      .bar-track { height: 4px; }
+      .hud-btn { min-block-size: 26px; min-inline-size: 26px; padding: 3px 6px; font-size: 10px; }
+      .wand-slot { min-width: 64px; max-width: 96px; padding: 3px 5px; }
+      .wand-name, .wand-key { font-size: 9.5px; }
+      .wand-ammo { font-size: 9px; padding: 0 3px; }
       .wand-meta { display: none; }
-      #biome-chip { font-size: 10px; padding: 2px 6px; }
+      #biome-chip { font-size: 9.5px; padding: 2px 5px; }
     }
 
-    @media (max-width: 560px), (max-height: 500px) {
+    @media (max-width: 640px), (max-height: 500px) {
+      :root { --target: 26px; }
       html, body {
         -webkit-text-size-adjust: 100%;
         text-size-adjust: 100%;
@@ -607,84 +608,157 @@
                  2px
                  max(6px, env(safe-area-inset-left, 0px));
         gap: 4px;
+        align-items: flex-start;
+      }
+      .hud-top-left, .hud-top-right { gap: 3px; }
+      .hud-btn-row {
+        flex-wrap: nowrap;
+        gap: 4px;
+      }
+      /* Keep top bar to a single slim row on phones — Wandsmith, Lights & Beta Lab live in Menu */
+      #pvp-coming-soon,
+      #toggle-wandsmith,
+      #toggle-lights,
+      #toggle-lab {
+        display: none;
       }
       .vital-card {
-        width: 104px;
+        width: 96px;
         padding: 3px 5px;
-        border-radius: 7px;
+        border-radius: 6px;
+        gap: 3px;
       }
-      .bar-row { font-size: 9.5px; gap: 3px; }
-      .bar-label { width: 20px; }
+      .bar-row { font-size: 9px; gap: 3px; }
+      .bar-label { width: 18px; }
       .bar-track { height: 4px; }
       .hud-btn {
+        min-block-size: 26px;
+        min-inline-size: 26px;
         padding: 3px 6px;
         font-size: 10px;
+        line-height: 1.1;
         border-radius: 6px;
+        gap: 3px;
       }
-      .hud-actions { gap: 4px; }
+      .brush-icon-btn { padding: 3px 6px; gap: 3px; }
+      .brush-svg { width: 12px; height: 12px; }
+      .swatch { width: 8px; height: 8px; }
       .probe-stack { display: none; }
-      #biome-chip { font-size: 9.5px; padding: 2px 5px; }
+      #biome-chip {
+        font-size: 9px;
+        padding: 2px 5px;
+        max-width: 52dvw;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .coatings-row { gap: 3px; max-width: 55dvw; }
+      .coat-pill { padding: 1px 5px; font-size: 9px; }
 
-      #wand-slots, .wand-hotbar {
+      #wand-slots {
         max-width: calc(100dvw - 12px);
         gap: 4px;
       }
       .wand-slot {
-        min-width: 64px;
-        max-width: 94px;
-        padding: 3px 5px;
-        border-radius: 7px;
+        min-width: 56px;
+        max-width: 82px;
+        padding: 3px 4px;
+        border-radius: 6px;
+        gap: 2px;
       }
-      .wand-name, .wand-key { font-size: 9.5px; }
-      .wand-ammo { font-size: 9px; padding: 0 3px; }
+      .wand-slot-top { gap: 3px; }
+      .wand-name, .wand-key { font-size: 9px; }
+      .wand-key { padding: 0 3px; }
+      .wand-gem { width: 6px; height: 6px; }
+      .spell-dot { width: 5px; height: 5px; }
+      .wand-ammo { font-size: 8.5px; padding: 0 3px; }
       .wand-meta { display: none; }
       .wand-mana-track { height: 3px; }
 
       #ingame-menu {
-        width: min(260px, calc(100dvw - 16px));
-        max-height: calc(100dvh - 58px);
-        padding: 8px;
-        font-size: 11px;
-      }
-      #brush-drawer {
-        width: min(220px, calc(100dvw - 16px));
-        max-height: calc(100dvh - 64px);
-        padding: 6px 8px;
-      }
-      .brush-pill { padding: 3px 5px; font-size: 10px; }
-
-      .touch-stick {
-        left: max(10px, env(safe-area-inset-left, 0px));
-        bottom: calc(max(8px, env(safe-area-inset-bottom, 0px)) + 52px);
-        width: 76px;
-        height: 76px;
-      }
-      .touch-knob { width: 32px; height: 32px; }
-      .stick-arrow { font-size: 9px; }
-
-      .touch-actions {
-        right: max(10px, env(safe-area-inset-right, 0px));
-        bottom: calc(max(8px, env(safe-area-inset-bottom, 0px)) + 52px);
+        top: calc(max(4px, env(safe-area-inset-top, 0px)) + 30px);
+        right: max(6px, env(safe-area-inset-right, 0px));
+        width: min(232px, calc(100dvw - 12px));
+        max-height: calc(100dvh - 50px);
+        padding: 7px 8px;
         gap: 6px;
-      }
-      .touch-pad-btn {
-        width: 48px;
-        height: 48px;
         font-size: 10px;
       }
+      .menu-title { font-size: 12px; }
+      .menu-sub { font-size: 9.5px; }
+      .menu-keys { font-size: 9.5px; gap: 4px 6px; padding-top: 6px; }
+      .menu-keys kbd { font-size: 9px; padding: 0 3px; }
+
+      #brush-drawer {
+        top: calc(max(4px, env(safe-area-inset-top, 0px)) + 30px);
+        right: max(6px, env(safe-area-inset-right, 0px));
+        width: min(176px, calc(100dvw - 12px));
+        max-height: min(55dvh, 260px);
+        padding: 5px 6px;
+        gap: 4px;
+        border-radius: 9px;
+      }
+      .brush-head-title { font-size: 10.5px; }
+      .brush-head-actions .hud-btn {
+        min-block-size: 20px;
+        min-inline-size: 20px;
+        padding: 1px 5px;
+        font-size: 9.5px;
+      }
+      .brush-top { font-size: 9.5px; gap: 4px; }
+      #brush-bar { gap: 3px; }
+      .brush-chip {
+        min-block-size: 22px;
+        padding: 2px 5px;
+        font-size: 10px;
+        border-radius: 5px;
+        gap: 4px;
+      }
+
+      .touch-stick {
+        left: max(8px, env(safe-area-inset-left, 0px));
+        bottom: calc(max(6px, env(safe-area-inset-bottom, 0px)) + 44px);
+        width: 64px;
+        height: 64px;
+        border-width: 1px;
+      }
+      .touch-knob { width: 26px; height: 26px; border-width: 1.5px; }
+      .stick-arrow { font-size: 8px; }
+
+      .touch-actions {
+        right: max(8px, env(safe-area-inset-right, 0px));
+        bottom: calc(max(6px, env(safe-area-inset-bottom, 0px)) + 44px);
+        gap: 5px;
+      }
+      .touch-pad-btn {
+        width: 40px;
+        height: 40px;
+        font-size: 9px;
+        border-width: 1px;
+      }
       #touch-equip {
-        right: max(10px, env(safe-area-inset-right, 0px));
-        bottom: calc(max(8px, env(safe-area-inset-bottom, 0px)) + 108px);
+        right: max(8px, env(safe-area-inset-right, 0px));
+        bottom: calc(max(6px, env(safe-area-inset-bottom, 0px)) + 90px);
+        min-block-size: 22px;
+        padding: 2px 6px;
+        font-size: 9px;
       }
       #status-toast {
-        top: calc(max(4px, env(safe-area-inset-top, 0px)) + 36px);
-        padding: 4px 8px;
+        top: calc(max(4px, env(safe-area-inset-top, 0px)) + 32px);
+        padding: 3px 7px;
+        font-size: 9.5px;
+      }
+      #beta-lab-drawer {
+        top: calc(max(4px, env(safe-area-inset-top, 0px)) + 30px);
+        right: max(6px, env(safe-area-inset-right, 0px));
+        width: min(290px, calc(100dvw - 12px));
+        max-height: calc(100dvh - 76px);
+        padding: 7px 8px;
         font-size: 10.5px;
       }
       dialog#wand-dialog {
-        padding: 12px;
-        width: min(460px, calc(100dvw - 16px));
-        max-height: 88dvh;
+        padding: 10px;
+        width: min(440px, calc(100dvw - 12px));
+        max-height: 86dvh;
       }
     }
 
