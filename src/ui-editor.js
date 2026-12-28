@@ -47,6 +47,8 @@ export function initUiEditor(stage, { onToggleChange } = {}) {
   const doneBtn = stage.querySelector('#ui-edit-done');
   const resetBtn = stage.querySelector('#ui-edit-reset');
   const touchPreviewBtn = stage.querySelector('#ui-edit-touch-preview');
+  const hiddenBtn = stage.querySelector('#ui-edit-hidden-btn');
+  const removedTray = stage.querySelector('#ui-edit-removed-tray');
   const touchDeck = stage.querySelector('#touch-deck');
   const layer = stage.querySelector('#ui-edit-overlay');
 
@@ -69,7 +71,13 @@ export function initUiEditor(stage, { onToggleChange } = {}) {
   function applyEntryLayout(entry) {
     const { spec, el } = entry;
     const saved = layout[spec.id];
-    if (!saved) {
+    if (saved && saved.removed) {
+      el.dataset.uiRemoved = 'true';
+      return;
+    }
+    delete el.dataset.uiRemoved;
+
+    if (!saved || (saved.x === undefined && saved.y === undefined && saved.scale === undefined && saved.w === undefined && saved.h === undefined)) {
       el.style.position = '';
       el.style.left = '';
       el.style.top = '';
@@ -311,8 +319,25 @@ export function initUiEditor(stage, { onToggleChange } = {}) {
     tag.textContent = entry.spec.label;
     box.appendChild(tag);
 
+    const removeBtn = document.createElement('button');
+    removeBtn.type = 'button';
+    removeBtn.className = 'ui-edit-remove';
+    removeBtn.textContent = '×';
+    removeBtn.title = `Remove ${entry.spec.label}`;
+    removeBtn.setAttribute('aria-label', `Remove ${entry.spec.label}`);
+    removeBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    removeBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      removeEntry(entry);
+    });
+    box.appendChild(removeBtn);
+
     box.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('.ui-edit-handle')) return;
+      if (e.target.closest('.ui-edit-handle') || e.target.closest('.ui-edit-remove')) return;
       startTransform(e, entry, 'move');
     });
 
@@ -327,6 +352,51 @@ export function initUiEditor(stage, { onToggleChange } = {}) {
 
     layer.appendChild(box);
     entry.box = box;
+  }
+
+  function renderRemovedTray() {
+    if (!hiddenBtn || !removedTray) return;
+    const removed = entries.filter((e) => layout[e.spec.id] && layout[e.spec.id].removed);
+    hiddenBtn.textContent = `Hidden (${removed.length})`;
+    hiddenBtn.hidden = removed.length === 0;
+    if (removed.length === 0) {
+      removedTray.hidden = true;
+      hiddenBtn.dataset.active = 'false';
+      removedTray.innerHTML = '';
+      return;
+    }
+    removedTray.innerHTML = '';
+    for (const entry of removed) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'hud-btn';
+      btn.textContent = `+ ${entry.spec.label}`;
+      btn.title = `Restore ${entry.spec.label}`;
+      btn.addEventListener('click', () => restoreEntry(entry));
+      removedTray.appendChild(btn);
+    }
+  }
+
+  function removeEntry(entry) {
+    const existing = layout[entry.spec.id] || {};
+    layout[entry.spec.id] = { ...existing, removed: true };
+    saveLayout(layout);
+    applyEntryLayout(entry);
+    if (entry.box) {
+      entry.box.hidden = true;
+      entry.box.dataset.active = 'false';
+    }
+    renderRemovedTray();
+  }
+
+  function restoreEntry(entry) {
+    if (layout[entry.spec.id]) {
+      delete layout[entry.spec.id].removed;
+    }
+    saveLayout(layout);
+    applyEntryLayout(entry);
+    renderRemovedTray();
+    scheduleSync();
   }
 
   window.addEventListener('pointermove', onPointerMove, { passive: false });
@@ -356,6 +426,8 @@ export function initUiEditor(stage, { onToggleChange } = {}) {
     toggleBtn.setAttribute('aria-pressed', String(editing));
     toolbar.hidden = !editing;
     layer.hidden = !editing;
+    if (removedTray) removedTray.hidden = true;
+    if (hiddenBtn) hiddenBtn.dataset.active = 'false';
 
     if (!editing && forcedTouchPreview && touchDeck) {
       touchDeck.hidden = true;
@@ -365,6 +437,7 @@ export function initUiEditor(stage, { onToggleChange } = {}) {
 
     if (editing) {
       applyAllLayouts();
+      renderRemovedTray();
       scheduleSync();
     } else {
       activeDrag = null;
@@ -383,12 +456,21 @@ export function initUiEditor(stage, { onToggleChange } = {}) {
     layout = {};
     saveLayout(layout);
     applyAllLayouts();
+    renderRemovedTray();
     if (editing) scheduleSync();
   }
 
   toggleBtn.addEventListener('click', () => setEditing(!editing));
   if (doneBtn) doneBtn.addEventListener('click', () => setEditing(false));
   if (resetBtn) resetBtn.addEventListener('click', resetLayout);
+  if (hiddenBtn && removedTray) {
+    hiddenBtn.addEventListener('click', () => {
+      renderRemovedTray();
+      const opening = removedTray.hidden;
+      removedTray.hidden = !opening;
+      hiddenBtn.dataset.active = String(opening);
+    });
+  }
   if (touchPreviewBtn && touchDeck) {
     touchPreviewBtn.addEventListener('click', () => {
       if (touchDeck.hidden) {
@@ -410,8 +492,9 @@ export function initUiEditor(stage, { onToggleChange } = {}) {
     }
   });
 
-  // Apply persisted custom positions & sizes on startup
+  // Apply persisted custom positions, sizes & removed elements on startup
   applyAllLayouts();
+  renderRemovedTray();
 
   return {
     isEditing: () => editing,

@@ -939,6 +939,55 @@
     .ui-edit-handle.h-s { bottom: -7px; left: 50%; transform: translateX(-50%); cursor: ns-resize; border-radius: 4px; width: 18px; height: 9px; }
     .ui-edit-handle.h-w { left: -7px; top: 50%; transform: translateY(-50%); cursor: ew-resize; border-radius: 4px; width: 9px; height: 18px; }
     .ui-edit-handle.h-e { right: -7px; top: 50%; transform: translateY(-50%); cursor: ew-resize; border-radius: 4px; width: 9px; height: 18px; }
+    #sim-stage [data-ui-removed="true"] { display: none !important; }
+    .ui-edit-remove {
+      position: absolute;
+      top: -17px;
+      right: 0;
+      width: 17px;
+      height: 17px;
+      padding: 0;
+      border-radius: 4px;
+      border: 1px solid rgba(255, 160, 160, 0.7);
+      background: #c93b3b;
+      color: #fff;
+      font-size: 11px;
+      font-weight: 800;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      touch-action: manipulation;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+    }
+    .ui-edit-remove:hover { background: #e04747; }
+    #ui-edit-removed-tray {
+      position: fixed;
+      top: calc(max(6px, env(safe-area-inset-top, 0px)) + 38px);
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 4px;
+      max-width: min(340px, calc(100dvw - 16px));
+      padding: 6px 8px;
+      border-radius: 10px;
+      background: rgba(12, 16, 24, 0.96);
+      border: 1px solid var(--border);
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.68);
+      z-index: 61;
+      backdrop-filter: blur(8px);
+    }
+    #ui-edit-removed-tray[hidden] { display: none; }
+    #ui-edit-removed-tray .hud-btn {
+      min-block-size: 24px;
+      min-inline-size: auto;
+      padding: 2px 7px;
+      font-size: 10px;
+      border-radius: 6px;
+    }
   </style>
 </head>
 <body>
@@ -1251,9 +1300,11 @@
     <div id="ui-edit-toolbar" role="toolbar" aria-label="Edit UI Controls" hidden>
       <span class="ui-edit-toolbar-label">Edit UI</span>
       <button type="button" id="ui-edit-touch-preview" class="hud-btn" data-active="false" title="Toggle touch controls to reposition them">Touch</button>
+      <button type="button" id="ui-edit-hidden-btn" class="hud-btn" data-active="false" hidden title="Restore removed UI elements">Hidden (0)</button>
       <button type="button" id="ui-edit-reset" class="hud-btn" title="Reset all UI elements to default position and size">Reset</button>
       <button type="button" id="ui-edit-done" class="hud-btn" data-active="true">Done</button>
     </div>
+    <div id="ui-edit-removed-tray" aria-label="Restore Hidden UI Elements" hidden></div>
 
     <!-- Native Modal Wand Inspector -->
     <dialog id="wand-dialog" closedby="any" aria-labelledby="wand-dialog-title">
