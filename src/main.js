@@ -27,6 +27,7 @@ import { SPELLS, getSpell, createStarterWands, generateProceduralWand, createCus
 import { GameSimulation } from './entities.js';
 import { PixelRenderer } from './renderer.js';
 import { initWasmAccelerator } from './wasm-bridge.js';
+import { initUiEditor } from './ui-editor.js';
 
 export function bootArcaneSandApp(root = document) {
   const WORLD_W = 1792;
@@ -68,6 +69,9 @@ export function bootArcaneSandApp(root = document) {
   const touchFlyBtn = root.getElementById('touch-fly');
   const touchCastBtn = root.getElementById('touch-cast');
   const touchEquipBtn = root.getElementById('touch-equip');
+
+  const uiEditor = stageEl ? initUiEditor(stageEl) : null;
+  if (uiEditor) window.__arcaneUiEditor = uiEditor;
 
   if (wandDialog && !('closedBy' in HTMLDialogElement.prototype)) {
     const outside = (e) => {
