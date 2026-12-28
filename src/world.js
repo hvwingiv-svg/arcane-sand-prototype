@@ -83,6 +83,9 @@ export class PixelWorld {
     // Surface wetness & live tunable fluid parameters (Beta Lab sliders)
     this.wet = new Uint8Array(this.size);
     this._wetList = [];
+    // Smooth elemental mixing concentration channels (0=none, 1=acid, 2=dirt/mud, 3=slime)
+    this.mixKind = new Uint8Array(this.size);
+    this.mixConc = new Uint8Array(this.size);
     this.waterClumping = 0.72;        // 0.0 (loose) .. 1.0 (tight cohesive clumps)
     this.dropletSoakThreshold = 1;    // max water neighbors for lone drops to soak & wet surface
 
@@ -126,6 +129,8 @@ export class PixelWorld {
     this.subY.fill(0);
     this.wet.fill(0);
     this._wetList.length = 0;
+    this.mixKind.fill(0);
+    this.mixConc.fill(0);
     this.curActive.fill(0);
     this.nextActive.fill(0);
     this._pendingExplosions.length = 0;
@@ -194,6 +199,8 @@ export class PixelWorld {
     this.velY[i] = 0;
     this.subX[i] = 0;
     this.subY[i] = 0;
+    this.mixKind[i] = 0;
+    this.mixConc[i] = 0;
 
     if (customLife >= 0) {
       this.life[i] = customLife;
@@ -674,6 +681,8 @@ export class PixelWorld {
     const vy1 = this.velY[i1];
     const sx1 = this.subX[i1];
     const sy1 = this.subY[i1];
+    const mk1 = this.mixKind[i1];
+    const mc1 = this.mixConc[i1];
 
     this.mat[i1] = this.mat[i2];
     this.life[i1] = this.life[i2];
@@ -683,6 +692,8 @@ export class PixelWorld {
     this.velY[i1] = this.velY[i2];
     this.subX[i1] = this.subX[i2];
     this.subY[i1] = this.subY[i2];
+    this.mixKind[i1] = this.mixKind[i2];
+    this.mixConc[i1] = this.mixConc[i2];
     this.stepStamp[i1] = stamp;
 
     this.mat[i2] = m1;
@@ -693,6 +704,8 @@ export class PixelWorld {
     this.velY[i2] = vy1;
     this.subX[i2] = sx1;
     this.subY[i2] = sy1;
+    this.mixKind[i2] = mk1;
+    this.mixConc[i2] = mc1;
     this.stepStamp[i2] = stamp;
 
     this.wake(x1, y1, 2);
@@ -2751,21 +2764,87 @@ export class PixelWorld {
 
       if (m === MAT.WATER) {
         if (nm === MAT.FIRE || nm === MAT.EMBER) {
-          // Water puts out fire -> crisp localized steam cloud with a readable ~1.6s combo timing window
+          // Water puts out fire -> crisp localized steam cloud (NEVER absorbed into water)
           this.setCell(nx, ny, MAT.STEAM, 100);
           if ((this.rand() & 3) === 0) {
             this.setCell(x, y, MAT.STEAM, 92);
             return true;
           }
         } else if (nm === MAT.LAVA) {
-          // Water cools lava -> obsidian + steam
+          // Water cools lava -> obsidian + steam (instant quench, no smooth blend)
           this.setCell(nx, ny, MAT.OBSIDIAN);
           this.setCell(x, y, MAT.STEAM, 95);
           return true;
-        } else if (nm === MAT.ACID && (this.rand() & 15) === 0) {
-          // Heavy water slowly dilutes acid
-          this.setCell(nx, ny, MAT.TOXIC_GAS, 55);
+        } else if (nm === MAT.ACID) {
+          // Acid is absorbed by water -> smoothly diffusing contaminated water gradient!
+          this.setCell(nx, ny, MAT.WATER);
+          this.mixKind[ni] = 1;
+          this.mixConc[ni] = Math.min(255, Math.max(this.mixConc[ni], 210));
+          this.mixKind[i] = 1;
+          this.mixConc[i] = Math.min(255, this.mixConc[i] + 125);
+          this.wake(x, y, 2);
+          this.wake(nx, ny, 2);
           return true;
+        } else if (nm === MAT.DIRT) {
+          // Dirt entering water tints it dirty brown and gradually saturates into Mud
+          if (this.mixKind[i] === 0 || this.mixKind[i] === 2) {
+            if (this.mixConc[i] < 230 && (this.rand() & 3) === 0) {
+              this.mixKind[i] = 2;
+              this.mixConc[i] = Math.min(255, this.mixConc[i] + 34);
+              this.wake(x, y, 2);
+            }
+            if ((this.rand() & 15) === 0 && (this.velY[i] !== 0 || this.velX[i] !== 0 || this.mixConc[i] > 80)) {
+              this.setCell(nx, ny, MAT.WATER);
+              this.mixKind[ni] = 2;
+              this.mixConc[ni] = Math.min(255, 130 + (this.rand() & 47));
+              this.wake(nx, ny, 2);
+            }
+            if (this.mixKind[i] === 2 && this.mixConc[i] >= 224) {
+              this.setCell(x, y, MAT.MUD);
+              this.wake(x, y, 2);
+              return true;
+            }
+          }
+        } else if (nm === MAT.MUD) {
+          // Adjacent mud slowly colors water murky brown
+          if ((this.mixKind[i] === 0 || this.mixKind[i] === 2) && (this.rand() & 15) === 0) {
+            this.mixKind[i] = 2;
+            this.mixConc[i] = Math.min(215, this.mixConc[i] + 12);
+            this.wake(x, y, 1);
+          }
+        } else if (nm === MAT.SLIME) {
+          // Water gently absorbs a translucent purple-magenta slime sheen
+          if ((this.mixKind[i] === 0 || this.mixKind[i] === 3) && (this.rand() & 15) === 0) {
+            this.mixKind[i] = 3;
+            this.mixConc[i] = Math.min(185, this.mixConc[i] + 16);
+            this.wake(x, y, 1);
+          }
+        } else if (nm === MAT.WATER) {
+          // Smooth concentration diffusion across connected water body (fast-skip pure water)
+          const ci = this.mixConc[i];
+          const cn = this.mixConc[ni];
+          if (ci !== cn && (ci > 2 || cn > 2)) {
+            const ki = this.mixKind[i];
+            const kn = this.mixKind[ni];
+            if (ci > cn && (kn === 0 || kn === ki)) {
+              const delta = Math.max(1, (ci - cn) >> 2);
+              this.mixConc[i] = ci - delta;
+              this.mixConc[ni] = cn + delta;
+              this.mixKind[ni] = ki;
+              if (delta >= 2) this.wake(nx, ny, 1);
+            } else if (cn > ci && (ki === 0 || ki === kn)) {
+              const delta = Math.max(1, (cn - ci) >> 2);
+              this.mixConc[ni] = cn - delta;
+              this.mixConc[i] = ci + delta;
+              this.mixKind[i] = kn;
+              if (delta >= 2) this.wake(x, y, 1);
+            }
+            if (this.mixKind[i] === 2 && this.mixConc[i] >= 224) {
+              this.setCell(x, y, MAT.MUD);
+              this.wake(x, y, 2);
+              return true;
+            }
+          }
         } else if (nm === MAT.SAND && (this.rand() & 63) === 0) {
           // Water saturates sand edges into mud
           this.setCell(nx, ny, MAT.MUD);

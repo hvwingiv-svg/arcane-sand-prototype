@@ -620,6 +620,85 @@ export class PixelRenderer {
       }
     }
 
+    // 1b. Smoothly animated elemental mixing gradients (works for BOTH WASM & JS renderers; zero cost on unmixed cells)
+    const mixKind = world.mixKind;
+    const mixConc = world.mixConc;
+    if (mixKind && mixConc) {
+      for (let sy = 0; sy < vh; sy++) {
+        const wy = camY + sy;
+        const wRow = wy * W + camX;
+        const oRow = sy * vw;
+        for (let sx = 0; sx < vw; sx++) {
+          const wi = wRow + sx;
+          const mc = mixConc[wi];
+          if (mc === 0 || mat[wi] !== MAT.WATER) continue;
+          const mk = mixKind[wi];
+          if (mk === 0) continue;
+
+          const wx = camX + sx;
+          const wave = Math.sin(wx * 0.16 + wy * 0.11 - tick * 0.08) * 0.07;
+          let t = mc / 255 + wave;
+          if (t < 0) t = 0;
+          else if (t > 1) t = 1;
+
+          const px = out[oRow + sx];
+          let r = px & 255;
+          let g = (px >>> 8) & 255;
+          let b = (px >>> 16) & 255;
+
+          if (mk === 1) {
+            // Acid absorbed in Water: blue -> murky teal-lime -> toxic contaminated green -> bright acid
+            let tr, tg, tb;
+            if (t < 0.5) {
+              const u = t * 2;
+              tr = 62 + (108 - 62) * u;
+              tg = 182 + (218 - 182) * u;
+              tb = 148 + (86 - 148) * u;
+            } else {
+              const u = (t - 0.5) * 2;
+              tr = 108 + (142 - 108) * u;
+              tg = 218 + (255 - 218) * u;
+              tb = 86 + (62 - 86) * u;
+            }
+            const blend = Math.min(1, t * 1.15);
+            r = (r + (tr - r) * blend) | 0;
+            g = (g + (tg - g) * blend) | 0;
+            b = (b + (tb - b) * blend) | 0;
+            if (t > 0.45 && ((wx * 7 + wy * 13 + tick * 3) & 31) === 0) {
+              r = Math.min(255, r + 42);
+              g = Math.min(255, g + 55);
+            }
+          } else if (mk === 2) {
+            // Dirt absorbed in Water: clear blue -> murky silty water -> brown slurry -> thick mud
+            let tr, tg, tb;
+            if (t < 0.5) {
+              const u = t * 2;
+              tr = 98 + (110 - 98) * u;
+              tg = 114 + (86 - 114) * u;
+              tb = 102 + (62 - 102) * u;
+            } else {
+              const u = (t - 0.5) * 2;
+              tr = 110 + (78 - 110) * u;
+              tg = 86 + (60 - 86) * u;
+              tb = 62 + (44 - 62) * u;
+            }
+            const blend = Math.min(1, t * 1.2);
+            r = (r + (tr - r) * blend) | 0;
+            g = (g + (tg - g) * blend) | 0;
+            b = (b + (tb - b) * blend) | 0;
+          } else if (mk === 3) {
+            // Slime diluted in Water: translucent purple-magenta sheen
+            const blend = Math.min(0.85, t * 0.9);
+            r = (r + (168 - r) * blend) | 0;
+            g = (g + (82 - g) * blend) | 0;
+            b = (b + (206 - b) * blend) | 0;
+          }
+
+          out[oRow + sx] = (0xff000000 | ((b & 255) << 16) | ((g & 255) << 8) | (r & 255)) >>> 0;
+        }
+      }
+    }
+
     this.bufCtx.putImageData(this.imageData, 0, 0);
 
     // 2. Scale viewport cleanly onto crisp full-device canvas
