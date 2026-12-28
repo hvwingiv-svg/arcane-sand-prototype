@@ -908,7 +908,7 @@
     }
     .ui-edit-tag {
       position: absolute;
-      top: -16px;
+      top: -19px;
       left: 0;
       padding: 1px 5px;
       border-radius: 4px;
@@ -920,6 +920,11 @@
       pointer-events: none;
       white-space: nowrap;
       letter-spacing: 0.02em;
+      z-index: 2;
+    }
+    .ui-edit-box[data-near-top="true"] .ui-edit-tag {
+      top: auto;
+      bottom: -19px;
     }
     .ui-edit-handle {
       position: absolute;
@@ -942,16 +947,16 @@
     #sim-stage [data-ui-removed="true"] { display: none !important; }
     .ui-edit-remove {
       position: absolute;
-      top: -17px;
-      right: 0;
-      width: 17px;
-      height: 17px;
+      top: -22px;
+      right: 2px;
+      width: 22px;
+      height: 22px;
       padding: 0;
-      border-radius: 4px;
-      border: 1px solid rgba(255, 160, 160, 0.7);
-      background: #c93b3b;
+      border-radius: 999px;
+      border: 2px solid #fff;
+      background: #dc2626;
       color: #fff;
-      font-size: 11px;
+      font-size: 14px;
       font-weight: 800;
       line-height: 1;
       display: inline-flex;
@@ -959,9 +964,24 @@
       justify-content: center;
       cursor: pointer;
       touch-action: manipulation;
-      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
+      z-index: 5;
     }
-    .ui-edit-remove:hover { background: #e04747; }
+    .ui-edit-box[data-near-top="true"] .ui-edit-remove {
+      top: auto;
+      bottom: -22px;
+    }
+    .ui-edit-box[data-near-both="true"] .ui-edit-remove {
+      top: 4px;
+      bottom: auto;
+      right: 4px;
+    }
+    .ui-edit-box[data-near-both="true"] .ui-edit-tag {
+      top: 4px;
+      bottom: auto;
+      left: 4px;
+    }
+    .ui-edit-remove:hover { background: #ef4444; }
     #ui-edit-removed-tray {
       position: fixed;
       top: calc(max(6px, env(safe-area-inset-top, 0px)) + 38px);

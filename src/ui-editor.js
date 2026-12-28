@@ -154,12 +154,18 @@ export function initUiEditor(stage, { onToggleChange } = {}) {
       entry.box.hidden = true;
       return;
     }
+    const stageRect = stage.getBoundingClientRect();
     const r = entry.el.getBoundingClientRect();
     entry.box.hidden = false;
     entry.box.style.left = `${r.left}px`;
     entry.box.style.top = `${r.top}px`;
     entry.box.style.width = `${r.width}px`;
     entry.box.style.height = `${r.height}px`;
+
+    const nearTop = r.top < 30;
+    const nearBottom = stageRect.height - r.bottom < 30;
+    entry.box.dataset.nearTop = String(nearTop && !nearBottom);
+    entry.box.dataset.nearBoth = String(nearTop && nearBottom);
   }
 
   function syncAllOverlays() {
@@ -405,6 +411,12 @@ export function initUiEditor(stage, { onToggleChange } = {}) {
   window.addEventListener('resize', () => {
     applyAllLayouts();
     if (editing) scheduleSync();
+  });
+  window.addEventListener('orientationchange', () => {
+    setTimeout(() => {
+      applyAllLayouts();
+      if (editing) scheduleSync();
+    }, 120);
   });
 
   if (typeof MutationObserver === 'function') {
