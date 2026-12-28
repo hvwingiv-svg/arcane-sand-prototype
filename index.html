@@ -1246,6 +1246,15 @@
       <div style="width:92px" aria-hidden="true"></div>
     </div>
 
+    <!-- Edit UI Transform Mode Overlay & Floating Toolbar -->
+    <div id="ui-edit-overlay" aria-label="UI Transform Handles" hidden></div>
+    <div id="ui-edit-toolbar" role="toolbar" aria-label="Edit UI Controls" hidden>
+      <span class="ui-edit-toolbar-label">Edit UI</span>
+      <button type="button" id="ui-edit-touch-preview" class="hud-btn" data-active="false" title="Toggle touch controls to reposition them">Touch</button>
+      <button type="button" id="ui-edit-reset" class="hud-btn" title="Reset all UI elements to default position and size">Reset</button>
+      <button type="button" id="ui-edit-done" class="hud-btn" data-active="true">Done</button>
+    </div>
+
     <!-- Native Modal Wand Inspector -->
     <dialog id="wand-dialog" closedby="any" aria-labelledby="wand-dialog-title">
       <div id="wand-dialog-body"></div>
