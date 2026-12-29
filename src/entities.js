@@ -1086,7 +1086,11 @@ export class GameSimulation {
       w.levitation = Math.min(w.maxLevitation, w.levitation + 74 * dt);
     }
 
-    w.aimAngle = Math.atan2(aimY - (w.y - w.h * 0.55), aimX - w.x);
+    if (inp.touchAimActive && (inp.touchAimX !== 0 || inp.touchAimY !== 0)) {
+      w.aimAngle = Math.atan2(inp.touchAimY, inp.touchAimX);
+    } else {
+      w.aimAngle = Math.atan2(aimY - (w.y - w.h * 0.55), aimX - w.x);
+    }
     w.facing = Math.cos(w.aimAngle) >= 0 ? 1 : -1;
 
     const preVy = w.vy;
@@ -1144,8 +1148,15 @@ export class GameSimulation {
 
     if (w.hp <= 0) {
       this._handleWizardDeath(w);
-    } else if (inp.casting || inp.touchCast) {
-      this.tryCastWizardWand(w);
+    } else if (inp.casting || inp.touchCast || inp.touchAimActive) {
+      const fired = this.tryCastWizardWand(w);
+      if (fired && inp.touchAimActive && !inp.casting && !inp.touchCast) {
+        const rateScale = Math.max(0.2, Math.min(1, inp.touchAimRateScale ?? 1));
+        const wand = w.activeWand;
+        if (wand && wand.cooldown > 0 && rateScale < 1) {
+          wand.cooldown = wand.cooldown / rateScale;
+        }
+      }
     }
   }
 

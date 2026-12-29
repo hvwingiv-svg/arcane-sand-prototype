@@ -539,23 +539,66 @@
     .stick-arrow.left { left: 6px; top: 50%; transform: translateY(-50%); }
     .stick-arrow.right { right: 6px; top: 50%; transform: translateY(-50%); }
 
-    .touch-actions {
+    .touch-aim-stick {
       position: absolute;
       right: max(16px, env(safe-area-inset-right, 0px));
       bottom: calc(max(14px, env(safe-area-inset-bottom, 0px)) + 68px);
+      width: 108px;
+      height: 108px;
+      border-radius: 999px;
+      background: rgba(14, 18, 26, 0.56);
+      border: 1.5px solid rgba(255, 255, 255, 0.24);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: auto;
+      touch-action: none;
+      --aim-power: 0;
+    }
+    .touch-aim-stick[data-active="true"] {
+      border-color: #ff9c42;
+      box-shadow: 0 0 calc(4px + 14px * var(--aim-power)) rgba(255, 148, 52, calc(0.25 + 0.45 * var(--aim-power)));
+    }
+    .touch-aim-knob {
+      width: 44px;
+      height: 44px;
+      border-radius: 999px;
+      background: rgba(34, 24, 18, 0.9);
+      border: 2px solid #ff9c42;
+      pointer-events: none;
+      transition: transform 35ms linear;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #ffcf8f;
+      font-size: 16px;
+      line-height: 1;
+    }
+    .touch-aim-deadzone {
+      position: absolute;
+      width: 24%;
+      height: 24%;
+      border-radius: 999px;
+      border: 1px dashed rgba(255, 196, 128, 0.35);
+      pointer-events: none;
+    }
+    .touch-actions {
+      position: absolute;
+      right: calc(max(16px, env(safe-area-inset-right, 0px)) + 118px);
+      bottom: calc(max(14px, env(safe-area-inset-bottom, 0px)) + 68px);
       display: flex;
       align-items: flex-end;
-      gap: 10px;
+      gap: 8px;
       pointer-events: auto;
     }
     .touch-pad-btn {
-      width: 64px;
-      height: 64px;
+      width: 56px;
+      height: 56px;
       border-radius: 999px;
       border: 1.5px solid rgba(255, 255, 255, 0.26);
       background: rgba(14, 18, 26, 0.65);
       color: var(--fg);
-      font-size: 12px;
+      font-size: 11px;
       font-weight: 700;
       cursor: pointer;
       touch-action: none;
@@ -573,7 +616,7 @@
     #touch-equip {
       position: absolute;
       right: max(16px, env(safe-area-inset-right, 0px));
-      bottom: calc(max(14px, env(safe-area-inset-bottom, 0px)) + 142px);
+      bottom: calc(max(14px, env(safe-area-inset-bottom, 0px)) + 186px);
       pointer-events: auto;
     }
     #touch-equip[data-ready="true"] {
@@ -724,20 +767,29 @@
       .touch-knob { width: 26px; height: 26px; border-width: 1.5px; }
       .stick-arrow { font-size: 8px; }
 
-      .touch-actions {
+      .touch-aim-stick {
         right: max(8px, env(safe-area-inset-right, 0px));
         bottom: calc(max(6px, env(safe-area-inset-bottom, 0px)) + 44px);
-        gap: 5px;
+        width: 64px;
+        height: 64px;
+        border-width: 1px;
+      }
+      .touch-aim-knob { width: 26px; height: 26px; border-width: 1.5px; font-size: 11px; }
+
+      .touch-actions {
+        right: calc(max(8px, env(safe-area-inset-right, 0px)) + 70px);
+        bottom: calc(max(6px, env(safe-area-inset-bottom, 0px)) + 44px);
+        gap: 4px;
       }
       .touch-pad-btn {
-        width: 40px;
-        height: 40px;
-        font-size: 9px;
+        width: 36px;
+        height: 36px;
+        font-size: 8.5px;
         border-width: 1px;
       }
       #touch-equip {
         right: max(8px, env(safe-area-inset-right, 0px));
-        bottom: calc(max(6px, env(safe-area-inset-bottom, 0px)) + 90px);
+        bottom: calc(max(6px, env(safe-area-inset-bottom, 0px)) + 114px);
         min-block-size: 22px;
         padding: 2px 6px;
         font-size: 9px;
@@ -1302,6 +1354,10 @@
       <div class="touch-actions">
         <button type="button" id="touch-fly" class="touch-pad-btn" data-pressed="false" aria-label="Levitate and Jump">▲ FLY</button>
         <button type="button" id="touch-cast" class="touch-pad-btn" data-pressed="false" aria-label="Cast Active Wand">CAST</button>
+      </div>
+      <div id="touch-aim-stick" class="touch-aim-stick" role="application" aria-label="Aim and Fire Joystick" data-active="false">
+        <span class="touch-aim-deadzone" aria-hidden="true"></span>
+        <div id="touch-aim-knob" class="touch-aim-knob" aria-hidden="true">⌖</div>
       </div>
     </section>
 

@@ -12,6 +12,7 @@ const EDITABLE_SPECS = [
   { id: 'ingame-menu', selector: '#ingame-menu', label: 'Menu', mode: 'box', minW: 180, minH: 140 },
   { id: 'beta-lab', selector: '#beta-lab-drawer', label: 'Beta Lab', mode: 'box', minW: 200, minH: 150 },
   { id: 'touch-stick', selector: '#touch-stick', label: 'Joystick', mode: 'scale', minScale: 0.5, maxScale: 2.4 },
+  { id: 'touch-aim-stick', selector: '#touch-aim-stick', label: 'Aim Stick', mode: 'scale', minScale: 0.5, maxScale: 2.4 },
   { id: 'touch-actions', selector: '.touch-actions', label: 'Fly / Cast', mode: 'scale', minScale: 0.5, maxScale: 2.4 },
   { id: 'touch-equip', selector: '#touch-equip', label: 'Equip', mode: 'scale', minScale: 0.55, maxScale: 2.2 },
 ];

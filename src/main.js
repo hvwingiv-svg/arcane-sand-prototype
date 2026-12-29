@@ -66,6 +66,8 @@ export function bootArcaneSandApp(root = document) {
   const touchDeckEl = root.getElementById('touch-deck');
   const touchStickEl = root.getElementById('touch-stick');
   const touchKnobEl = root.getElementById('touch-knob');
+  const touchAimStickEl = root.getElementById('touch-aim-stick');
+  const touchAimKnobEl = root.getElementById('touch-aim-knob');
   const touchFlyBtn = root.getElementById('touch-fly');
   const touchCastBtn = root.getElementById('touch-cast');
   const touchEquipBtn = root.getElementById('touch-equip');
@@ -627,6 +629,83 @@ export function bootArcaneSandApp(root = document) {
     touchStickEl.addEventListener('pointerup', endStick);
     touchStickEl.addEventListener('pointercancel', endStick);
     touchStickEl.addEventListener('lostpointercapture', resetStick);
+  }
+
+  let aimStickPointerId = null;
+  const AIM_DEAD_ZONE = 0.18;
+
+  function updateAimStickFromEvent(e) {
+    if (!touchAimStickEl || !touchAimKnobEl) return;
+    const rect = touchAimStickEl.getBoundingClientRect();
+    const cx = rect.left + rect.width * 0.5;
+    const cy = rect.top + rect.height * 0.5;
+    const maxR = Math.max(1, rect.width * 0.36);
+    const rawDx = e.clientX - cx;
+    const rawDy = e.clientY - cy;
+    const dist = Math.hypot(rawDx, rawDy);
+    const clamped = dist > maxR ? maxR / dist : 1;
+    const kx = rawDx * clamped;
+    const ky = rawDy * clamped;
+
+    touchAimKnobEl.style.transform = `translate(${kx.toFixed(1)}px, ${ky.toFixed(1)}px)`;
+
+    const normDist = Math.min(1, dist / maxR);
+    if (normDist < AIM_DEAD_ZONE) {
+      input.touchAimActive = false;
+      input.touchAimRateScale = 0;
+      touchAimStickEl.style.setProperty('--aim-power', '0');
+      return;
+    }
+
+    const dirX = rawDx / Math.max(0.001, dist);
+    const dirY = rawDy / Math.max(0.001, dist);
+    const normMag = Math.min(1, (normDist - AIM_DEAD_ZONE) / (1 - AIM_DEAD_ZONE));
+    // Smoothly scale from 22% of max fire rate barely past dead zone up to 100% at outer edge
+    const rateScale = 0.22 + normMag * 0.78;
+
+    input.touchAimX = dirX;
+    input.touchAimY = dirY;
+    input.touchAimActive = true;
+    input.touchAimRateScale = rateScale;
+    touchAimStickEl.style.setProperty('--aim-power', normMag.toFixed(2));
+
+    // Keep world crosshair aligned with the right stick aim direction
+    input.mouseWorldX = sim.wizard.x + dirX * 92;
+    input.mouseWorldY = sim.wizard.y - sim.wizard.h * 0.55 + dirY * 92;
+    setMode('play');
+  }
+
+  function resetAimStick() {
+    aimStickPointerId = null;
+    input.touchAimActive = false;
+    input.touchAimX = 0;
+    input.touchAimY = 0;
+    input.touchAimRateScale = 0;
+    if (touchAimKnobEl) touchAimKnobEl.style.transform = 'translate(0px, 0px)';
+    if (touchAimStickEl) {
+      touchAimStickEl.dataset.active = 'false';
+      touchAimStickEl.style.setProperty('--aim-power', '0');
+    }
+  }
+
+  if (touchAimStickEl) {
+    touchAimStickEl.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (aimStickPointerId !== null) return;
+      aimStickPointerId = e.pointerId;
+      touchAimStickEl.dataset.active = 'true';
+      try { touchAimStickEl.setPointerCapture(e.pointerId); } catch (_) {}
+      updateAimStickFromEvent(e);
+    });
+    touchAimStickEl.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== aimStickPointerId) return;
+      e.preventDefault();
+      updateAimStickFromEvent(e);
+    });
+    const endAimStick = (e) => { if (e.pointerId === aimStickPointerId) resetAimStick(); };
+    touchAimStickEl.addEventListener('pointerup', endAimStick);
+    touchAimStickEl.addEventListener('pointercancel', endAimStick);
+    touchAimStickEl.addEventListener('lostpointercapture', resetAimStick);
   }
 
   function bindHoldButton(btn, pointerSet, onPress) {
