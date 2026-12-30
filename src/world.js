@@ -87,7 +87,6 @@ export class PixelWorld {
     this.mixKind = new Uint8Array(this.size);
     this.mixConc = new Uint8Array(this.size);
     this.hasMixedCells = false;
-    this._waterChunkStamp = new Uint32Array(this.chunkCount);
     this.waterClumping = 0.72;        // 0.0 (loose) .. 1.0 (tight cohesive clumps)
     this.dropletSoakThreshold = 1;    // max water neighbors for lone drops to soak & wet surface
 
@@ -134,7 +133,6 @@ export class PixelWorld {
     this.mixKind.fill(0);
     this.mixConc.fill(0);
     this.hasMixedCells = false;
-    this._waterChunkStamp.fill(0);
     this.curActive.fill(0);
     this.nextActive.fill(0);
     this._pendingExplosions.length = 0;
@@ -786,9 +784,7 @@ export class PixelWorld {
               }
               continue;
             }
-            if (m === MAT.WATER) {
-              this._waterChunkStamp[ci] = stamp;
-            } else if (MAT_STATE[m] === STATE.SOLID && m !== MAT.EMBER && this.charge[i] === 0) {
+            if (MAT_STATE[m] === STATE.SOLID && m !== MAT.EMBER && this.charge[i] === 0) {
               continue;
             }
 
@@ -808,10 +804,6 @@ export class PixelWorld {
     }
     this._pendingExplosions.length = 0;
 
-    // Instant hydrostatic pool equalizer: immediately flatten elevated resting water crests
-    // into lower open basin cells within the same walls (prevents sand-like mounds on pools!).
-    this._instantLevelWater(winMinX, winMinY, winMaxX, winMaxY, stamp);
-
     // Step delayed Worthington splash-back rebound jets ("bloop" cavity collapse)
     if (this._pendingJets.length > 0) {
       this._stepPendingJets(stamp);
@@ -825,157 +817,6 @@ export class PixelWorld {
 
     this.activeChunkCount = activeChunks;
     this.activePixelUpdates = updatedCells;
-  }
-
-  /**
-   * Instant mass-conserving hydrostatic basin equalizer for MAT.WATER:
-   * Moves resting surface crests (`life === 0`, sitting directly on a supported water column)
-   * straight into lower open waterline slots inside the same solid container walls so pouring
-   * or painting water into a pool never piles up into slow-draining mounds.
-   */
-  _instantLevelWater(winMinX, winMinY, winMaxX, winMaxY, stamp) {
-    const W = this.width;
-    const H = this.height;
-    const xMin = Math.max(1, winMinX | 0);
-    const xMax = Math.min(W - 2, winMaxX | 0);
-    const yMin = Math.max(2, winMinY | 0);
-    const yMax = Math.min(H - 3, winMaxY | 0);
-    const maxSpan = 120;
-    const flip = (this.tick & 1) === 1;
-    const cMinX = Math.max(0, xMin >> 5);
-    const cMaxX = Math.min(this.chunksX - 1, xMax >> 5);
-    const cMinY = Math.max(0, yMin >> 5);
-    const cMaxY = Math.min(this.chunksY - 1, yMax >> 5);
-
-    // Precompute active bounding box & per-row dirty span flags (avoids scanning empty air!)
-    let actMinX = W, actMaxX = -1, actMinY = H, actMaxY = -1;
-    let hasActiveChunk = false;
-    for (let cy = cMinY; cy <= cMaxY; cy++) {
-      const cRow = cy * this.chunksX;
-      for (let cx = cMinX; cx <= cMaxX; cx++) {
-        const ci = cRow + cx;
-        if (this._waterChunkStamp[ci] !== stamp) continue;
-        hasActiveChunk = true;
-        const rMinX = this.curMinX[ci] <= this.curMaxX[ci] ? this.curMinX[ci] : (cx << 5);
-        const rMaxX = this.curMinX[ci] <= this.curMaxX[ci] ? this.curMaxX[ci] : ((cx << 5) + 31);
-        const rMinY = this.curMinY[ci] <= this.curMaxY[ci] ? this.curMinY[ci] : (cy << 5);
-        const rMaxY = this.curMinY[ci] <= this.curMaxY[ci] ? this.curMaxY[ci] : ((cy << 5) + 31);
-        if (rMinX < actMinX) actMinX = rMinX;
-        if (rMaxX > actMaxX) actMaxX = rMaxX;
-        if (rMinY < actMinY) actMinY = rMinY;
-        if (rMaxY > actMaxY) actMaxY = rMaxY;
-      }
-    }
-    if (!hasActiveChunk) return;
-    const scanX0 = Math.max(xMin, actMinX);
-    const scanX1 = Math.min(xMax, actMaxX);
-    const scanY0 = Math.max(yMin, actMinY);
-    const scanY1 = Math.min(yMax, actMaxY);
-
-    for (let pass = 0; pass < 2; pass++) {
-      let moved = 0;
-      const baseDir = ((pass + (flip ? 1 : 0)) & 1) === 0 ? 1 : -1;
-      const dirs = [baseDir, -baseDir];
-
-      for (let y = scanY0; y <= scanY1; y++) {
-        const rowOff = y * W;
-        const cRow = (y >> 5) * this.chunksX;
-        for (let xi = scanX0; xi <= scanX1; xi++) {
-          const x = flip ? (scanX1 - (xi - scanX0)) : xi;
-          const ci = cRow + (x >> 5);
-          if (this._waterChunkStamp[ci] !== stamp) {
-            continue;
-          }
-          const i = rowOff + x;
-          if (this.mat[i] !== MAT.WATER) continue;
-          if (this.mat[i - W] !== MAT.AIR) continue; // Only top crest of a column
-          if (this.mat[i + W] !== MAT.WATER) continue; // Must sit ON water (never a 1px floor puddle)
-          if (y + 2 >= H || this.mat[i + W * 2] !== MAT.WATER) continue; // Skip tiny 2px open-floor puddles
-          // Skip fast cohesive blobs sliding off a roof or falling through mid-air
-          if (this.life[i] === 1 && (Math.abs(this.velX[i]) >= 32 || this.velY[i] >= GRAVITY_FP * 2)) {
-            continue;
-          }
-          // O(1) fast-skip: flat pool interior with water neighbors left/right
-          if (this.mat[i - 1] === MAT.WATER && this.mat[i + 1] === MAT.WATER &&
-              this.mat[i + W - 1] === MAT.WATER && this.mat[i + W + 1] === MAT.WATER &&
-              this.mat[i - 2] === MAT.WATER && this.mat[i + 2] === MAT.WATER) {
-            continue;
-          }
-
-          // Confirm source column rests on a solid floor (not falling over an abyss)
-          let sourceFloorY = -1;
-          for (let d = 2; d <= 52 && y + d < H; d++) {
-            const cm = this.mat[(y + d) * W + x];
-            if (cm === MAT.AIR || MAT_STATE[cm] === STATE.GAS) break;
-            if (cm !== MAT.WATER) { sourceFloorY = y + d; break; }
-          }
-          if (sourceFloorY < 0) continue;
-
-          // Find lowest open pool surface cell within the same solid walls & basin elevation
-          let bestTx = -1;
-          let bestTy = y + 1;
-          for (let p = 0; p < 2; p++) {
-            const dir = dirs[p];
-            for (let step = 1; step <= maxSpan; step++) {
-              const tx = x + dir * step;
-              if (tx < 1 || tx >= W - 1) break;
-              const wallM = this.mat[rowOff + tx];
-              if (MAT_STATE[wallM] === STATE.SOLID || MAT_STATE[wallM] === STATE.POWDER) break;
-              if (wallM === MAT.AIR && this.mat[(y + 1) * W + tx] === MAT.AIR && this.mat[(y + 2) * W + tx] === MAT.AIR) {
-                break;
-              }
-              const floorM = this.mat[sourceFloorY * W + tx];
-              if (floorM === MAT.AIR || MAT_STATE[floorM] === STATE.GAS) break;
-
-              let sy = -1;
-              for (let down = 1; down <= 36 && y + down < H - 1; down++) {
-                const cy2 = y + down;
-                const cm = this.mat[cy2 * W + tx];
-                if (MAT_STATE[cm] === STATE.SOLID || MAT_STATE[cm] === STATE.POWDER) {
-                  if (down === 1) sy = -2;
-                  break;
-                }
-                if (cm === MAT.WATER) {
-                  sy = cy2 - 1;
-                  break;
-                }
-              }
-              if (sy === -2 || sy === -1) break;
-              if (sy >= bestTy + 1 && this.mat[sy * W + tx] === MAT.AIR) {
-                const underM = this.mat[(sy + 1) * W + tx];
-                if (underM === MAT.WATER) {
-                  let targetFloorY = -1;
-                  for (let td = 2; td <= 52 && sy + td < H; td++) {
-                    const tcm = this.mat[(sy + td) * W + tx];
-                    if (tcm === MAT.AIR || MAT_STATE[tcm] === STATE.GAS) break;
-                    if (tcm !== MAT.WATER) { targetFloorY = sy + td; break; }
-                  }
-                  if (targetFloorY < 0 || Math.abs(targetFloorY - sourceFloorY) > 12) break;
-                  const tiCheck = sy * W + tx;
-                  if (this.mat[tiCheck - 1] === MAT.WATER || this.mat[tiCheck + 1] === MAT.WATER || step === 1) {
-                    bestTx = tx;
-                    bestTy = sy;
-                  }
-                }
-              }
-            }
-          }
-
-          if (bestTx >= 0 && bestTy >= y + 2) {
-            const ti = bestTy * W + bestTx;
-            this._swap(i, ti, x, y, bestTx, bestTy, stamp);
-            this.life[ti] = 0;
-            this.velX[ti] = 0;
-            this.velY[ti] = 0;
-            this.subX[ti] = 0;
-            this.subY[ti] = 0;
-            this.wake(bestTx, bestTy, 1);
-            moved++;
-          }
-        }
-      }
-      if (moved === 0) break;
-    }
   }
 
   _emitSplash(type, x, y, mat, energy) {
