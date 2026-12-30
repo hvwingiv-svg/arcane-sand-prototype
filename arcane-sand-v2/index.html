@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Arcane Sand v2 — Core Physics</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%230b0f16'/%3E%3Cpath d='M8 2L13 13H3Z' fill='%23e0a944'/%3E%3Ccircle cx='8' cy='9' r='2' fill='%232e9bf0'/%3E%3C/svg%3E" />
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100dvw;
+      height: 100dvh;
+      overflow: hidden;
+      background: #0b0f16;
+      color: #e8eef6;
+      font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+    }
+    #sim-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      image-rendering: pixelated;
+      touch-action: none;
+      cursor: crosshair;
+      display: block;
+    }
+    .hud {
+      position: fixed;
+      top: 8px;
+      left: 8px;
+      right: 8px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      pointer-events: none;
+      z-index: 10;
+    }
+    .group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 6px;
+      border-radius: 8px;
+      background: rgba(11, 15, 22, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      pointer-events: auto;
+      backdrop-filter: blur(6px);
+    }
+    .btn, .brush-btn {
+      padding: 4px 8px;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.06);
+      color: #e8eef6;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .btn[data-active="true"], .brush-btn[data-active="true"] {
+      background: #e0a944;
+      color: #14171d;
+      border-color: #e0a944;
+    }
+    .swatch {
+      width: 9px;
+      height: 9px;
+      border-radius: 2px;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      display: inline-block;
+    }
+    .meta {
+      font-size: 11px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: #9aa9bf;
+      padding: 0 4px;
+    }
+    .size-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      color: #9aa9bf;
+      padding: 0 4px;
+    }
+    input[type="range"] { width: 68px; accent-color: #e0a944; }
+  </style>
+</head>
+<body>
+  <canvas id="sim-canvas"></canvas>
+  <header class="hud">
+    <div class="group">
+      <div id="brush-list" style="display:flex;flex-wrap:wrap;gap:4px;"></div>
+      <label class="size-label">Size <input id="brush-size" type="range" min="2" max="24" value="8" /></label>
+    </div>
+    <div class="group">
+      <button id="btn-thermal" type="button" class="btn" data-active="false">Heat</button>
+      <button id="btn-chunks" type="button" class="btn" data-active="false">Chunks</button>
+      <button id="btn-pause" type="button" class="btn" data-active="false">Pause</button>
+      <button id="btn-reset" type="button" class="btn">Reset</button>
+      <label class="btn">
+        Load JSON
+        <input id="flow-json-input" type="file" accept="application/json,.json" hidden />
+      </label>
+    </div>
+    <div class="group">
+      <span id="board-name" class="meta">Arcane Sand v2</span>
+      <span id="stats" class="meta">60 FPS</span>
+    </div>
+  </header>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
