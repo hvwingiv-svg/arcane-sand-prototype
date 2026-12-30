@@ -28,6 +28,12 @@ import { GameSimulation } from './entities.js';
 import { PixelRenderer } from './renderer.js';
 import { initWasmAccelerator } from './wasm-bridge.js';
 import { initUiEditor } from './ui-editor.js';
+import {
+  loadElementFlow,
+  applyElementFlow,
+  saveElementFlowOverride,
+  clearElementFlowOverride,
+} from './element-flow.js';
 
 export function bootArcaneSandApp(root = document) {
   const WORLD_W = 1792;
@@ -1501,6 +1507,73 @@ export function bootArcaneSandApp(root = document) {
 
   buildBrushPalette();
   renderWandSlots();
+
+  // Element Flow JSON Single Source of Truth (auto-loads ./data/elements.json or local override)
+  const flowStatusNote = root.getElementById('flow-status-note');
+  const flowFileInput = root.getElementById('flow-file-input');
+  const flowResetBtn = root.getElementById('flow-reset-btn');
+
+  function updateFlowStatus(res) {
+    if (!flowStatusNote) return;
+    if (!res || !res.ok) {
+      flowStatusNote.textContent = res?.errors?.[0]
+        ? `Flowchart error: ${res.errors[0]}`
+        : 'Flowchart: using built-in defaults';
+      return;
+    }
+    const warnText = res.warnings?.length ? ` · ${res.warnings.length} warn` : '';
+    const srcText = res.source === 'local-override' ? ' [local override]' : '';
+    flowStatusNote.textContent = `${res.boardName}: ${res.elementCount} elements, ${res.reactionCount} reactions${warnText}${srcText}`;
+  }
+
+  loadElementFlow('./data/elements.json').then((res) => {
+    if (res && res.ok) {
+      buildBrushPalette();
+      if (typeof populateMatSelect === 'function') populateMatSelect();
+    }
+    updateFlowStatus(res);
+  });
+
+  if (flowFileInput) {
+    flowFileInput.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result));
+          const res = applyElementFlow(parsed);
+          if (res.ok) {
+            saveElementFlowOverride(parsed);
+            buildBrushPalette();
+            if (typeof populateMatSelect === 'function') populateMatSelect();
+            showToast(`Loaded "${res.boardName}" (${res.elementCount} elements)`);
+          } else {
+            showToast(`Flowchart invalid: ${res.errors[0] || 'check console'}`);
+          }
+          updateFlowStatus({ ...res, source: res.ok ? 'local-override' : undefined });
+        } catch {
+          showToast('Invalid JSON file');
+        }
+      };
+      reader.readAsText(file);
+      e.target.value = '';
+    });
+  }
+
+  if (flowResetBtn) {
+    flowResetBtn.addEventListener('click', async () => {
+      clearElementFlowOverride();
+      const res = await loadElementFlow('./data/elements.json');
+      if (res && res.ok) {
+        buildBrushPalette();
+        if (typeof populateMatSelect === 'function') populateMatSelect();
+        showToast('Reloaded repo data/elements.json');
+      }
+      updateFlowStatus(res);
+    });
+  }
+
   lastTs = performance.now();
   rafId = requestAnimationFrame(loop);
 

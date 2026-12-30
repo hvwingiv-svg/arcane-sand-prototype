@@ -1276,6 +1276,14 @@
 
       <!-- TAB 3: MATERIAL PROPERTY EDITOR & CUSTOM ELEMENT CREATOR -->
       <div id="lab-pane-elements" class="lab-pane" hidden>
+        <div class="lab-note" id="flow-status-note">Flowchart: loading data/elements.json…</div>
+        <div class="lab-btn-grid">
+          <label class="hud-btn" style="cursor:pointer;text-align:center;">
+            Load Flowchart JSON
+            <input id="flow-file-input" type="file" accept="application/json,.json" hidden />
+          </label>
+          <button type="button" id="flow-reset-btn" class="hud-btn">Use Repo JSON</button>
+        </div>
         <div class="lab-row">
           <label>Element
             <select id="mat-select"></select>

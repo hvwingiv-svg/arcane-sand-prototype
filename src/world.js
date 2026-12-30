@@ -2612,6 +2612,38 @@ export class PixelWorld {
       const ni = ny * this.width + nx;
       const nm = this.mat[ni];
 
+      // Data-driven Element Flow reactions (runs directly from data/elements.json when loaded)
+      const flow = typeof globalThis !== 'undefined' ? globalThis.__elementFlow : null;
+      if (flow && flow.contactMap && flow.contactMap.size > 0) {
+        const rules = flow.contactMap.get(`${m}:${nm}`);
+        if (rules) {
+          for (let r = 0; r < rules.length; r++) {
+            const rule = rules[r];
+            if ((this.tick % rule.tickRate) !== 0) continue;
+            if (rule.probability < 100 && (this.rand() % 100) >= rule.probability) continue;
+            const outProd = rule.products[0];
+            if (rule.consumeTarget === 'transform' && outProd !== undefined && outProd !== nm) {
+              this.setCell(nx, ny, outProd);
+            } else if (rule.consumeTarget === 'consume') {
+              this.setCell(nx, ny, MAT.AIR);
+            }
+            if (rule.consumeSource === 'consume') {
+              this.setCell(x, y, MAT.AIR);
+              return true;
+            } else if (rule.consumeSource === 'transform' && outProd !== undefined && outProd !== m) {
+              this.setCell(x, y, outProd);
+              return true;
+            }
+            if (rule.extras && rule.extras.length > 0 && y > 1 && this.mat[(y - 1) * this.width + x] === MAT.AIR) {
+              const ex = rule.extras[0];
+              if ((this.rand() % 100) < ex.chance) {
+                this.setCell(x, y - 1, ex.id);
+              }
+            }
+          }
+        }
+      }
+
       if (m === MAT.WATER) {
         if (nm === MAT.FIRE || nm === MAT.EMBER) {
           // Water puts out fire -> crisp localized steam cloud (NEVER absorbed into water)
