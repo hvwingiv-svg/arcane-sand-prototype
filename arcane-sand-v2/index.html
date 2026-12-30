@@ -64,11 +64,13 @@
       font-size: 11px;
       font-weight: 600;
       cursor: pointer;
+      touch-action: manipulation;
       display: inline-flex;
       align-items: center;
       gap: 4px;
       white-space: nowrap;
     }
+    [hidden], .btn[hidden], .brush-btn[hidden] { display: none !important; }
     .btn[data-active="true"], .brush-btn[data-active="true"] {
       background: #e0a944;
       color: #14171d;
@@ -134,6 +136,6 @@
       <span id="stats" class="meta">60 FPS</span>
     </div>
   </header>
-  <script type="module" src="./src/main.js"></script>
+  <script type="module" src="./src/main.js?v=2"></script>
 </body>
 </html>

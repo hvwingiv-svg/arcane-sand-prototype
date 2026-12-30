@@ -170,6 +170,8 @@ async function boot() {
     btnModeCast.addEventListener('click', () => {
       castMode = !castMode;
       btnModeCast.dataset.active = String(castMode);
+      btnModeCast.setAttribute('aria-pressed', String(castMode));
+      btnModeCast.textContent = castMode ? 'Cast: ON' : 'Cast';
       if (btnSpellToggle) btnSpellToggle.hidden = !castMode;
     });
   }
