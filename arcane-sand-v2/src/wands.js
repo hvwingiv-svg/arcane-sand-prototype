@@ -157,13 +157,14 @@ export class SpellStackWand {
     return true;
   }
 
-  step(dt) {
+  step(dt, targets = []) {
     this.mana = Math.min(this.manaMax, this.mana + this.manaRegen * dt);
     if (this.cooldown > 0) this.cooldown = Math.max(0, this.cooldown - dt);
 
     const w = this.world;
     const reg = w.registry;
     const fireId = reg.slugToId.fire;
+    const sandId = reg.slugToId.sand;
 
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
@@ -187,6 +188,32 @@ export class SpellStackWand {
       if (p.fireTrail && fireId !== undefined && (this.world.rand() & 7) === 0 && w.getCell(ix, iy) === 0) {
         w.setCell(ix, iy, fireId);
       }
+
+      // Direct hit check against opposing Wizard target(s)
+      let hitTarget = false;
+      for (let t = 0; t < targets.length; t++) {
+        const tgt = targets[t];
+        if (!tgt || tgt.dead) continue;
+        if (
+          nx >= tgt.x - tgt.w * 0.65 &&
+          nx <= tgt.x + tgt.w * 0.65 &&
+          ny >= tgt.y - tgt.h &&
+          ny <= tgt.y
+        ) {
+          const baseDmg = p.matId === fireId ? 6.5 : (p.matId === sandId ? 4.5 : 3.2);
+          tgt.takeDamage(baseDmg);
+          tgt.vx += Math.sign(p.vx || 1) * 16;
+          tgt.vy -= 12;
+          if (w.getCell(ix, iy) === 0) w.setCell(ix, iy, p.matId);
+          if (p.payload) {
+            this._spawnAction(p.payload, ix, Math.max(2, iy - 2), -Math.PI * 0.5, { speedMul: 0.65, fireTrail: false }, null);
+          }
+          this.particles.splice(i, 1);
+          hitTarget = true;
+          break;
+        }
+      }
+      if (hitTarget) continue;
 
       const hitMat = w.getCell(ix, iy);
       const hitState = reg.state[hitMat];

@@ -169,17 +169,22 @@ export class PaletteRenderer {
     }
 
     // Plot in-flight spell stream droplets as pure simulation pixels (zero fake sprites)
-    if (spellSystem && spellSystem.particles.length > 0 && !this.showThermal) {
-      for (let k = 0; k < spellSystem.particles.length; k++) {
-        const p = spellSystem.particles[k];
-        const px = p.x | 0;
-        const py = p.y | 0;
-        if (px < 0 || px >= W || py < 0 || py >= H) continue;
-        const m = p.matId;
-        const r = this.hasSurf[m] ? this.surfR[m] : (this.hasCore[m] ? this.coreR[m] : this.baseR[m]);
-        const g = this.hasSurf[m] ? this.surfG[m] : (this.hasCore[m] ? this.coreG[m] : this.baseG[m]);
-        const b = this.hasSurf[m] ? this.surfB[m] : (this.hasCore[m] ? this.coreB[m] : this.baseB[m]);
-        out[py * W + px] = (0xff000000 | (b << 16) | (g << 8) | r) >>> 0;
+    const wandList = Array.isArray(spellSystem) ? spellSystem : (spellSystem ? [spellSystem] : []);
+    if (!this.showThermal) {
+      for (let wi = 0; wi < wandList.length; wi++) {
+        const sys = wandList[wi];
+        if (!sys || !sys.particles || sys.particles.length === 0) continue;
+        for (let k = 0; k < sys.particles.length; k++) {
+          const p = sys.particles[k];
+          const px = p.x | 0;
+          const py = p.y | 0;
+          if (px < 0 || px >= W || py < 0 || py >= H) continue;
+          const m = p.matId;
+          const r = this.hasSurf[m] ? this.surfR[m] : (this.hasCore[m] ? this.coreR[m] : this.baseR[m]);
+          const g = this.hasSurf[m] ? this.surfG[m] : (this.hasCore[m] ? this.coreG[m] : this.baseG[m]);
+          const b = this.hasSurf[m] ? this.surfB[m] : (this.hasCore[m] ? this.coreB[m] : this.baseB[m]);
+          out[py * W + px] = (0xff000000 | (b << 16) | (g << 8) | r) >>> 0;
+        }
       }
     }
 
@@ -192,40 +197,53 @@ export class PaletteRenderer {
     const sx = this.canvas.width / W;
     const sy = this.canvas.height / H;
 
-    // Draw minimal pixel-art Wizard avatar
-    if (wizard) {
-      const wx = wizard.x * sx;
-      const wy = wizard.y * sy;
+    // Draw player & AI Wizard avatars with distinct colors, hit flash & mini HP bars
+    const wizList = Array.isArray(wizard) ? wizard : (wizard ? [wizard] : []);
+    for (let i = 0; i < wizList.length; i++) {
+      const wz = wizList[i];
+      if (!wz || wz.dead) continue;
+      const wx = wz.x * sx;
+      const wy = wz.y * sy;
+      const isAI = wz.isAI;
       ctx.save();
       // Robe body
-      ctx.fillStyle = wizard.oiled > 20 ? '#5c4128' : (wizard.wet > 20 ? '#2b6fa8' : '#2d4b73');
+      if (wz.hitFlash > 0) {
+        ctx.fillStyle = '#ffffff';
+      } else if (wz.oiled > 20) {
+        ctx.fillStyle = isAI ? '#4f2419' : '#5c4128';
+      } else if (wz.wet > 20) {
+        ctx.fillStyle = isAI ? '#7b3c72' : '#2b6fa8';
+      } else {
+        ctx.fillStyle = isAI ? '#8c2d3e' : '#2d4b73';
+      }
       ctx.fillRect(wx - 3 * sx, wy - 9 * sy, 6 * sx, 9 * sy);
-      // Pointed hat
-      ctx.fillStyle = '#e0a944';
+      // Hat brim + cone
+      ctx.fillStyle = isAI ? '#ff7a59' : '#e0a944';
       ctx.fillRect(wx - 4 * sx, wy - 10 * sy, 8 * sx, 1.5 * sy);
-      ctx.fillStyle = '#243a5a';
+      ctx.fillStyle = isAI ? '#5e1a28' : '#243a5a';
       ctx.fillRect(wx - 2.5 * sx, wy - 13 * sy, 5 * sx, 3 * sy);
       // Glowing eye
-      ctx.fillStyle = '#ffe082';
-      ctx.fillRect(wx + wizard.facing * 1.2 * sx, wy - 7.5 * sy, 1.2 * sx, 1.2 * sy);
+      ctx.fillStyle = isAI ? '#ffae99' : '#ffe082';
+      ctx.fillRect(wx + wz.facing * 1.2 * sx, wy - 7.5 * sy, 1.2 * sx, 1.2 * sy);
       // Subtle aim wand line
-      const mz = wizard.getMuzzle();
-      ctx.strokeStyle = 'rgba(224, 169, 68, 0.85)';
+      const mz = wz.getMuzzle();
+      ctx.strokeStyle = isAI ? 'rgba(255, 118, 92, 0.85)' : 'rgba(224, 169, 68, 0.85)';
       ctx.lineWidth = Math.max(1.5, sx * 0.6);
       ctx.beginPath();
-      ctx.moveTo(wx, wy - wizard.h * 0.6 * sy);
-      ctx.lineTo(mz.x * sx + Math.cos(wizard.aimAngle) * 10, mz.y * sy + Math.sin(wizard.aimAngle) * 10);
+      ctx.moveTo(wx, wy - wz.h * 0.6 * sy);
+      ctx.lineTo(mz.x * sx + Math.cos(wz.aimAngle) * 10, mz.y * sy + Math.sin(wz.aimAngle) * 10);
       ctx.stroke();
-      ctx.restore();
-    } else if (showCastReticle && spellSystem) {
-      const ex = spellSystem.originX * sx;
-      const ey = spellSystem.originY * sy;
-      ctx.save();
-      ctx.strokeStyle = 'rgba(224, 169, 68, 0.85)';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(ex, ey, 6, 0, Math.PI * 2);
-      ctx.stroke();
+
+      // Compact HP bar above avatar
+      const barW = 11 * sx;
+      const barH = Math.max(2, 1.6 * sy);
+      const bx = wx - barW * 0.5;
+      const by = wy - 16.5 * sy;
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
+      ctx.fillRect(bx, by, barW, barH);
+      const hpFrac = Math.max(0, Math.min(1, wz.hp / Math.max(1, wz.maxHp)));
+      ctx.fillStyle = isAI ? '#ff5f56' : '#4ade80';
+      ctx.fillRect(bx, by, barW * hpFrac, barH);
       ctx.restore();
     }
 
