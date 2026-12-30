@@ -1,38 +1,45 @@
 import { buildRegistry } from './registry.js';
 import { SandWorld } from './world.js';
 import { PaletteRenderer } from './renderer.js';
-import { SingleSpellSystem } from './spell.js';
+import { Wizard } from './wizard.js';
+import { SpellStackWand, SPELL_CARDS, SPELL_LIST } from './wands.js';
 
 const SIM_W = 480;
 const SIM_H = 270;
 
-function seedStarterBasin(world) {
-  const { slugToId } = world.registry;
-  const stone = slugToId.stone;
-  const water = slugToId.water;
-  const sand = slugToId.sand;
-
+function seedStarterRoom(world) {
+  const { stone, wood, sand, water, oil } = world.registry.slugToId;
   world.clear();
-  // Clean muted cavern basin for immediate Phase 0-2 testing
-  for (let x = 80; x <= 400; x++) {
-    for (let y = 225; y <= 236; y++) world.setCell(x, y, stone);
+
+  // Floor & walls
+  for (let x = 60; x <= 420; x++) {
+    for (let y = 228; y <= 240; y++) world.setCell(x, y, stone);
   }
-  for (let y = 178; y <= 236; y++) {
-    for (let x = 80; x <= 92; x++) world.setCell(x, y, stone);
-    for (let x = 388; x <= 400; x++) world.setCell(x, y, stone);
+  for (let y = 170; y <= 240; y++) {
+    for (let x = 60; x <= 72; x++) world.setCell(x, y, stone);
+    for (let x = 408; x <= 420; x++) world.setCell(x, y, stone);
   }
-  // Right-side sand shelf
-  for (let x = 250; x <= 345; x++) {
-    for (let y = 152; y <= 159; y++) world.setCell(x, y, stone);
-  }
-  for (let y = 128; y <= 151; y++) {
-    for (let x = 266; x <= 328; x++) {
-      if (((x + y) & 1) === 0) world.setCell(x, y, sand);
+  // Wooden platform bridge in the middle
+  if (wood !== undefined) {
+    for (let x = 185; x <= 285; x++) {
+      for (let y = 178; y <= 183; y++) world.setCell(x, y, wood);
     }
   }
-  // Shallow calm water pool on left side
-  for (let y = 204; y <= 224; y++) {
-    for (let x = 93; x <= 235; x++) world.setCell(x, y, water);
+  // Right-side Sand slope (tests Wizard 1–2px step-up collision!)
+  for (let x = 310; x <= 395; x++) {
+    for (let y = 200; y <= 227; y++) {
+      const slopeH = Math.floor((x - 310) * 0.25);
+      if (y >= 227 - slopeH) world.setCell(x, y, sand);
+    }
+  }
+  // Left basin: Water with floating Oil layer on top
+  for (let y = 206; y <= 227; y++) {
+    for (let x = 73; x <= 215; x++) world.setCell(x, y, water);
+  }
+  if (oil !== undefined) {
+    for (let y = 201; y <= 205; y++) {
+      for (let x = 80; x <= 145; x++) world.setCell(x, y, oil);
+    }
   }
 }
 
@@ -40,13 +47,23 @@ async function boot() {
   const canvas = document.getElementById('sim-canvas');
   const brushList = document.getElementById('brush-list');
   const brushSizeInput = document.getElementById('brush-size');
-  const btnPause = document.getElementById('btn-pause');
-  const btnReset = document.getElementById('btn-reset');
   const btnModeCast = document.getElementById('btn-mode-cast');
-  const btnSpellToggle = document.getElementById('btn-spell-toggle');
+  const btnWandDrawer = document.getElementById('btn-wand-drawer');
+  const btnCloseWand = document.getElementById('btn-close-wand');
+  const btnTouch = document.getElementById('btn-touch');
   const btnThermal = document.getElementById('btn-thermal');
   const btnChunks = document.getElementById('btn-chunks');
+  const btnPause = document.getElementById('btn-pause');
+  const btnReset = document.getElementById('btn-reset');
   const flowInput = document.getElementById('flow-json-input');
+  const wandDrawer = document.getElementById('wand-drawer');
+  const wandSlotRow = document.getElementById('wand-slot-row');
+  const spellPaletteEl = document.getElementById('spell-palette');
+  const touchDeck = document.getElementById('touch-deck');
+  const moveStick = document.getElementById('move-stick');
+  const moveKnob = document.getElementById('move-knob');
+  const aimStick = document.getElementById('aim-stick');
+  const aimKnob = document.getElementById('aim-knob');
   const statsEl = document.getElementById('stats');
   const boardEl = document.getElementById('board-name');
 
@@ -59,17 +76,49 @@ async function boot() {
   let world = new SandWorld(SIM_W, SIM_H, registry);
   let palette = paletteDoc;
   let renderer = new PaletteRenderer(canvas, world, palette);
-  let spells = new SingleSpellSystem(world);
+  let wizard = new Wizard(world, 235, 174);
+  let wand = new SpellStackWand(world, 5);
 
-  seedStarterBasin(world);
+  seedStarterRoom(world);
 
   let selectedId = registry.slugToId.water ?? 1;
   let brushRadius = Number(brushSizeInput.value) || 8;
   let castMode = false;
   let paused = false;
   let painting = false;
+  let selectedSlotIdx = null;
   let fpsSmooth = 60;
   let lastTs = performance.now();
+
+  // Unified InputFrame (desktop + dual touch sticks)
+  const keys = { left: false, right: false, jump: false };
+  const input = {
+    moveX: 0,
+    jump: false,
+    aimX: 1,
+    aimY: 0,
+    aimActive: false,
+    cast: false,
+    rateScale: 1.0,
+  };
+  let touchMoveX = 0;
+  let touchJump = false;
+  let touchAimActive = false;
+  let touchAimX = 1;
+  let touchAimY = 0;
+  let touchRateScale = 1.0;
+
+  let touchVisible = (typeof window !== 'undefined') && (
+    window.matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints || 0) > 0
+  );
+  function setTouchVisible(v) {
+    touchVisible = !!v;
+    touchDeck.hidden = !touchVisible;
+    btnTouch.dataset.active = String(touchVisible);
+    btnTouch.setAttribute('aria-pressed', String(touchVisible));
+  }
+  setTouchVisible(touchVisible);
+  btnTouch.addEventListener('click', () => setTouchVisible(!touchVisible));
 
   function resize() {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -109,6 +158,61 @@ async function boot() {
   }
   buildBrushUI();
 
+  // Smooth Animated 5-Slot Non-Shuffle Wand Editor (tap-to-select + tap-to-swap)
+  function renderWandDrawer() {
+    wandSlotRow.innerHTML = '';
+    wand.slots.forEach((spellId, idx) => {
+      const card = SPELL_CARDS[spellId];
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'spell-slot';
+      btn.dataset.selected = String(selectedSlotIdx === idx);
+      btn.innerHTML = `
+        <span class="spell-tag" style="background:${card.color}">${card.tag}</span>
+        <span>${card.name}</span>
+      `;
+      btn.addEventListener('click', () => {
+        if (selectedSlotIdx === null) {
+          selectedSlotIdx = idx;
+        } else if (selectedSlotIdx === idx) {
+          selectedSlotIdx = null;
+        } else {
+          wand.swapSlots(selectedSlotIdx, idx);
+          selectedSlotIdx = null;
+        }
+        renderWandDrawer();
+      });
+      wandSlotRow.appendChild(btn);
+    });
+
+    spellPaletteEl.innerHTML = '';
+    for (const card of SPELL_LIST) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn';
+      btn.innerHTML = `<span class="swatch" style="background:${card.color}"></span>${card.name}`;
+      btn.addEventListener('click', () => {
+        if (selectedSlotIdx !== null) {
+          wand.setSlot(selectedSlotIdx, card.id);
+          selectedSlotIdx = null;
+          renderWandDrawer();
+        }
+      });
+      spellPaletteEl.appendChild(btn);
+    }
+  }
+  renderWandDrawer();
+
+  function setWandDrawerOpen(open) {
+    wandDrawer.dataset.open = String(open);
+    btnWandDrawer.dataset.active = String(open);
+    btnWandDrawer.setAttribute('aria-expanded', String(open));
+    if (!open) selectedSlotIdx = null;
+    renderWandDrawer();
+  }
+  btnWandDrawer.addEventListener('click', () => setWandDrawerOpen(wandDrawer.dataset.open !== 'true'));
+  btnCloseWand.addEventListener('click', () => setWandDrawerOpen(false));
+
   function canvasToSim(e) {
     const r = canvas.getBoundingClientRect();
     const simAspect = SIM_W / SIM_H;
@@ -124,13 +228,14 @@ async function boot() {
       drawH = r.width / simAspect;
       offY = (r.height - drawH) * 0.5;
     }
-    const x = Math.floor(((e.clientX - r.left - offX) / Math.max(1, drawW)) * SIM_W);
-    const y = Math.floor(((e.clientY - r.top - offY) / Math.max(1, drawH)) * SIM_H);
-    return { x, y };
+    return {
+      x: Math.floor(((e.clientX - r.left - offX) / Math.max(1, drawW)) * SIM_W),
+      y: Math.floor(((e.clientY - r.top - offY) / Math.max(1, drawH)) * SIM_H),
+    };
   }
 
-  let pointerSimX = SIM_W * 0.65;
-  let pointerSimY = SIM_H * 0.65;
+  let pointerSimX = wizard.x + 60;
+  let pointerSimY = wizard.y - 10;
 
   canvas.addEventListener('pointerdown', (e) => {
     painting = true;
@@ -138,10 +243,7 @@ async function boot() {
     const { x, y } = canvasToSim(e);
     pointerSimX = x;
     pointerSimY = y;
-    if (castMode && e.button !== 2) {
-      spells.aimAt(x, y);
-      spells.tryCast(1.0);
-    } else {
+    if (!castMode || e.button === 2) {
       world.paintDisc(x, y, brushRadius, e.button === 2 ? 0 : selectedId);
     }
   });
@@ -149,11 +251,7 @@ async function boot() {
     const { x, y } = canvasToSim(e);
     pointerSimX = x;
     pointerSimY = y;
-    if (castMode) spells.aimAt(x, y);
-    if (!painting) return;
-    if (castMode && e.buttons !== 2) {
-      spells.tryCast(1.0);
-    } else {
+    if (painting && (!castMode || e.buttons === 2)) {
       world.paintDisc(x, y, brushRadius, e.buttons === 2 ? 0 : selectedId);
     }
   });
@@ -162,43 +260,125 @@ async function boot() {
   canvas.addEventListener('pointercancel', stopPaint);
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
-  brushSizeInput.addEventListener('input', () => {
-    brushRadius = Number(brushSizeInput.value) || 8;
+  // Desktop keyboard bindings
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.left = true;
+    if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.right = true;
+    if (e.code === 'KeyW' || e.code === 'ArrowUp' || e.code === 'Space') keys.jump = true;
+  });
+  window.addEventListener('keyup', (e) => {
+    if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.left = false;
+    if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.right = false;
+    if (e.code === 'KeyW' || e.code === 'ArrowUp' || e.code === 'Space') keys.jump = false;
   });
 
-  if (btnModeCast) {
-    btnModeCast.addEventListener('click', () => {
-      castMode = !castMode;
-      btnModeCast.dataset.active = String(castMode);
-      btnModeCast.setAttribute('aria-pressed', String(castMode));
-      btnModeCast.textContent = castMode ? 'Cast: ON' : 'Cast';
-      if (btnSpellToggle) btnSpellToggle.hidden = !castMode;
-    });
+  // Left Touch Stick (Move + Jump/Levitate)
+  let movePid = null;
+  function updateMoveStick(e) {
+    const rect = moveStick.getBoundingClientRect();
+    const maxR = Math.max(1, rect.width * 0.36);
+    const rawDx = e.clientX - (rect.left + rect.width * 0.5);
+    const rawDy = e.clientY - (rect.top + rect.height * 0.5);
+    const dist = Math.hypot(rawDx, rawDy);
+    const clamp = dist > maxR ? maxR / dist : 1;
+    moveKnob.style.transform = `translate(${(rawDx * clamp).toFixed(1)}px, ${(rawDy * clamp).toFixed(1)}px)`;
+    const nx = (rawDx * clamp) / maxR;
+    touchMoveX = Math.abs(nx) < 0.14 ? 0 : nx;
+    touchJump = rawDy * clamp < -maxR * 0.45;
   }
-  if (btnSpellToggle) {
-    btnSpellToggle.addEventListener('click', () => {
-      const next = spells.activeSpellId === 'water_jet' ? 'fire_bolt' : 'water_jet';
-      spells.setSpell(next);
-      btnSpellToggle.textContent = spells.getActiveSpell().name;
-    });
+  function resetMoveStick() {
+    movePid = null;
+    touchMoveX = 0;
+    touchJump = false;
+    moveKnob.style.transform = 'translate(0px, 0px)';
+    moveStick.dataset.active = 'false';
   }
+  moveStick.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    if (movePid !== null) return;
+    movePid = e.pointerId;
+    moveStick.dataset.active = 'true';
+    try { moveStick.setPointerCapture(e.pointerId); } catch {}
+    updateMoveStick(e);
+  });
+  moveStick.addEventListener('pointermove', (e) => { if (e.pointerId === movePid) { e.preventDefault(); updateMoveStick(e); } });
+  const endMove = (e) => { if (e.pointerId === movePid) resetMoveStick(); };
+  moveStick.addEventListener('pointerup', endMove);
+  moveStick.addEventListener('pointercancel', endMove);
+  moveStick.addEventListener('lostpointercapture', resetMoveStick);
 
+  // Right Touch Stick (Aim + Auto-Fire with dead-zone proportional fire rate)
+  let aimPid = null;
+  const AIM_DZ = 0.18;
+  function updateAimStick(e) {
+    const rect = aimStick.getBoundingClientRect();
+    const maxR = Math.max(1, rect.width * 0.36);
+    const rawDx = e.clientX - (rect.left + rect.width * 0.5);
+    const rawDy = e.clientY - (rect.top + rect.height * 0.5);
+    const dist = Math.hypot(rawDx, rawDy);
+    const clamp = dist > maxR ? maxR / dist : 1;
+    aimKnob.style.transform = `translate(${(rawDx * clamp).toFixed(1)}px, ${(rawDy * clamp).toFixed(1)}px)`;
+    const normDist = Math.min(1, dist / maxR);
+    if (normDist < AIM_DZ) {
+      touchAimActive = false;
+      touchRateScale = 0;
+      aimStick.style.setProperty('--aim-power', '0');
+      return;
+    }
+    const normMag = Math.min(1, (normDist - AIM_DZ) / (1 - AIM_DZ));
+    touchAimActive = true;
+    touchAimX = rawDx / Math.max(0.001, dist);
+    touchAimY = rawDy / Math.max(0.001, dist);
+    touchRateScale = 0.22 + normMag * 0.78;
+    aimStick.style.setProperty('--aim-power', normMag.toFixed(2));
+  }
+  function resetAimStick() {
+    aimPid = null;
+    touchAimActive = false;
+    touchRateScale = 0;
+    aimKnob.style.transform = 'translate(0px, 0px)';
+    aimStick.dataset.active = 'false';
+    aimStick.style.setProperty('--aim-power', '0');
+  }
+  aimStick.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    if (aimPid !== null) return;
+    aimPid = e.pointerId;
+    aimStick.dataset.active = 'true';
+    try { aimStick.setPointerCapture(e.pointerId); } catch {}
+    updateAimStick(e);
+  });
+  aimStick.addEventListener('pointermove', (e) => { if (e.pointerId === aimPid) { e.preventDefault(); updateAimStick(e); } });
+  const endAim = (e) => { if (e.pointerId === aimPid) resetAimStick(); };
+  aimStick.addEventListener('pointerup', endAim);
+  aimStick.addEventListener('pointercancel', endAim);
+  aimStick.addEventListener('lostpointercapture', resetAimStick);
+
+  // Toolbar controls
+  brushSizeInput.addEventListener('input', () => { brushRadius = Number(brushSizeInput.value) || 8; });
+  btnModeCast.addEventListener('click', () => {
+    castMode = !castMode;
+    btnModeCast.dataset.active = String(castMode);
+    btnModeCast.setAttribute('aria-pressed', String(castMode));
+    btnModeCast.textContent = castMode ? 'Cast: ON' : 'Cast';
+  });
   btnPause.addEventListener('click', () => {
     paused = !paused;
     btnPause.textContent = paused ? 'Play' : 'Pause';
     btnPause.dataset.active = String(paused);
   });
-
   btnReset.addEventListener('click', () => {
-    spells.particles.length = 0;
-    seedStarterBasin(world);
+    wand.particles.length = 0;
+    seedStarterRoom(world);
+    wizard.x = 235;
+    wizard.y = 174;
+    wizard.vx = 0;
+    wizard.vy = 0;
   });
-
   btnThermal.addEventListener('click', () => {
     renderer.showThermal = !renderer.showThermal;
     btnThermal.dataset.active = String(renderer.showThermal);
   });
-
   btnChunks.addEventListener('click', () => {
     renderer.showChunks = !renderer.showChunks;
     btnChunks.dataset.active = String(renderer.showChunks);
@@ -214,10 +394,12 @@ async function boot() {
         registry = buildRegistry(doc);
         world = new SandWorld(SIM_W, SIM_H, registry);
         renderer = new PaletteRenderer(canvas, world, palette);
-        spells = new SingleSpellSystem(world);
+        wizard = new Wizard(world, 235, 174);
+        wand = new SpellStackWand(world, 5);
         selectedId = registry.slugToId.water ?? 1;
-        seedStarterBasin(world);
+        seedStarterRoom(world);
         buildBrushUI();
+        renderWandDrawer();
       } catch (err) {
         alert(`Invalid Element Flow JSON: ${err.message}`);
       }
@@ -231,20 +413,39 @@ async function boot() {
     lastTs = ts;
     fpsSmooth = fpsSmooth * 0.9 + (1 / dt) * 0.1;
 
+    // Build unified InputFrame every frame
+    input.moveX = Math.max(-1, Math.min(1, (keys.right ? 1 : 0) - (keys.left ? 1 : 0) + touchMoveX));
+    input.jump = keys.jump || touchJump;
+    if (touchAimActive) {
+      input.aimActive = true;
+      input.aimX = touchAimX;
+      input.aimY = touchAimY;
+      input.cast = true;
+      input.rateScale = touchRateScale;
+    } else {
+      input.aimActive = true;
+      input.aimX = pointerSimX - wizard.x;
+      input.aimY = pointerSimY - (wizard.y - wizard.h * 0.6);
+      input.cast = castMode && painting;
+      input.rateScale = 1.0;
+    }
+
     if (!paused) {
-      if (painting && castMode) {
-        spells.aimAt(pointerSimX, pointerSimY);
-        spells.tryCast(1.0);
-      }
-      spells.step(dt);
+      wizard.step(dt, input);
+      const mz = wizard.getMuzzle();
+      wand.setOrigin(mz.x, mz.y);
+      wand.aimAngle = wizard.aimAngle;
+      if (input.cast) wand.tryCast(input.rateScale);
+      wand.step(dt);
       world.step();
     }
-    renderer.render(spells, castMode);
-    statsEl.textContent = `${Math.round(fpsSmooth)} FPS · ${world.activeChunkCount}/${world.chunkCount} chunks`;
+
+    renderer.render(wand, castMode, wizard);
+    statsEl.textContent = `${Math.round(fpsSmooth)} FPS · ${world.activeChunkCount}/${world.chunkCount}`;
     requestAnimationFrame(loop);
   }
 
-  window.__ARCANE_V2__ = { world, renderer, spells, getRegistry: () => registry };
+  window.__ARCANE_V2__ = { world, renderer, wizard, wand, getRegistry: () => registry };
   requestAnimationFrame(loop);
 }
 

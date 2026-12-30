@@ -14,8 +14,10 @@
   "elements": {
     "air": { "color": "#0b0f16", "variance": 0, "opacity": 0 },
     "stone": { "color": "#4f5968", "variance": 0.08, "opacity": 1.0 },
+    "wood": { "color": "#8f5b32", "variance": 0.09, "opacity": 1.0 },
     "sand": { "color": "#d9a84e", "variance": 0.10, "opacity": 1.0 },
     "water": { "color": "#2e9bf0", "variance": 0.05, "opacity": 0.88, "surfaceHighlight": "#7fd0ff" },
+    "oil": { "color": "#3d2a1d", "variance": 0.06, "opacity": 0.94, "surfaceHighlight": "#73543b" },
     "fire": { "color": "#ff7a18", "coreColor": "#ffe082", "variance": 0.18, "opacity": 0.96 },
     "steam": { "color": "#d2e3f3", "variance": 0.07, "opacity": 0.56 }
   }

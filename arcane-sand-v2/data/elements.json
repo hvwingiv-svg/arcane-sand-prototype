@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "app": "Element Flow",
-  "boardName": "Arcane Sand v2 — Phase 0-2 Core",
+  "boardName": "Arcane Sand v2 — Phase 1-4 Core",
   "elements": [
     {
       "slug": "air",
@@ -23,7 +23,7 @@
       "slug": "stone",
       "name": "Stone",
       "state": "solid_static",
-      "density": 2.6,
+      "density": 2.7,
       "viscosity": 0,
       "baseTemp": 20,
       "meltingPoint": 1200,
@@ -36,13 +36,29 @@
       "lifespan": 0
     },
     {
+      "slug": "wood",
+      "name": "Wood",
+      "state": "solid_static",
+      "density": 0.72,
+      "viscosity": 0,
+      "baseTemp": 20,
+      "meltingPoint": null,
+      "boilingPoint": null,
+      "freezingPoint": null,
+      "flammability": 0.48,
+      "conductivity": 0,
+      "durability": 35,
+      "corrosionResistance": 0.25,
+      "lifespan": 0
+    },
+    {
       "slug": "sand",
       "name": "Sand",
       "state": "powder",
       "density": 1.6,
       "viscosity": 0,
       "baseTemp": 20,
-      "meltingPoint": 1400,
+      "meltingPoint": 1500,
       "boilingPoint": null,
       "freezingPoint": null,
       "flammability": 0,
@@ -60,7 +76,7 @@
       "baseTemp": 20,
       "meltingPoint": null,
       "boilingPoint": 100,
-      "freezingPoint": 0,
+      "freezingPoint": -1,
       "flammability": 0,
       "conductivity": 0.72,
       "durability": 0,
@@ -68,17 +84,33 @@
       "lifespan": 0
     },
     {
+      "slug": "oil",
+      "name": "Oil",
+      "state": "liquid",
+      "density": 0.87,
+      "viscosity": 3,
+      "baseTemp": 20,
+      "meltingPoint": null,
+      "boilingPoint": 310,
+      "freezingPoint": -30,
+      "flammability": 0.85,
+      "conductivity": 0,
+      "durability": 0,
+      "corrosionResistance": 0.8,
+      "lifespan": 0
+    },
+    {
       "slug": "fire",
       "name": "Fire",
       "state": "plasma",
-      "density": -0.3,
-      "viscosity": 2,
+      "density": -0.4,
+      "viscosity": 0,
       "baseTemp": 650,
       "meltingPoint": null,
       "boilingPoint": null,
       "freezingPoint": null,
       "flammability": 0,
-      "conductivity": 0.35,
+      "conductivity": 0,
       "durability": 0,
       "corrosionResistance": 1,
       "lifespan": 90
@@ -87,14 +119,14 @@
       "slug": "steam",
       "name": "Steam",
       "state": "gas",
-      "density": 0.15,
-      "viscosity": 2,
+      "density": -0.32,
+      "viscosity": 0,
       "baseTemp": 120,
       "meltingPoint": null,
       "boilingPoint": null,
       "freezingPoint": 85,
       "flammability": 0,
-      "conductivity": 0.18,
+      "conductivity": 0.72,
       "durability": 0,
       "corrosionResistance": 1,
       "lifespan": 600
@@ -116,6 +148,38 @@
       "consumeTarget": "transform",
       "heatDelta": -25,
       "notes": "Fire touching Water immediately turns into Steam; Water never absorbs Fire."
+    },
+    {
+      "id": "r_oil_fire_ignite",
+      "label": "Oil Ignition",
+      "reactants": ["oil", "fire"],
+      "products": ["fire"],
+      "trigger": "on_contact",
+      "minTemp": null,
+      "maxTemp": null,
+      "probability": 65,
+      "tickRate": 1,
+      "priority": 9,
+      "consumeSource": "transform",
+      "consumeTarget": "keep",
+      "heatDelta": 220,
+      "notes": "Oil ignites rapidly on contact with Fire."
+    },
+    {
+      "id": "r_wood_fire_burn",
+      "label": "Wood Burn",
+      "reactants": ["wood", "fire"],
+      "products": ["fire"],
+      "trigger": "on_contact",
+      "minTemp": null,
+      "maxTemp": null,
+      "probability": 25,
+      "tickRate": 1,
+      "priority": 8,
+      "consumeSource": "transform",
+      "consumeTarget": "keep",
+      "heatDelta": 160,
+      "notes": "Dry Wood catches Fire and burns away slowly."
     },
     {
       "id": "r_water_boil",
@@ -163,7 +227,7 @@
       "consumeSource": "transform",
       "consumeTarget": "keep",
       "heatDelta": -20,
-      "notes": "Expiring Fire decays cleanly to Air until Smoke is added in the next gate."
+      "notes": "Expiring Fire decays cleanly to Air."
     }
   ]
 }

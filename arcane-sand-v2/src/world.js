@@ -282,19 +282,26 @@ export class SandWorld {
     if (st === STATE.LIQUID) {
       if (y + 1 < H) {
         const below = i + W;
-        if (this.mat[below] === 0) {
+        const bm = this.mat[below];
+        if (bm === 0 || (reg.state[bm] === STATE.LIQUID && myDens > reg.density[bm])) {
           this._swap(i, below, x, y, x, y + 1, curStamp);
           return;
         }
         const tx1 = x + dir;
-        if (tx1 >= 0 && tx1 < W && this.mat[below + dir] === 0) {
-          this._swap(i, below + dir, x, y, tx1, y + 1, curStamp);
-          return;
+        if (tx1 >= 0 && tx1 < W) {
+          const dm1 = this.mat[below + dir];
+          if (dm1 === 0 || (reg.state[dm1] === STATE.LIQUID && myDens > reg.density[dm1])) {
+            this._swap(i, below + dir, x, y, tx1, y + 1, curStamp);
+            return;
+          }
         }
         const tx2 = x - dir;
-        if (tx2 >= 0 && tx2 < W && this.mat[below - dir] === 0) {
-          this._swap(i, below - dir, x, y, tx2, y + 1, curStamp);
-          return;
+        if (tx2 >= 0 && tx2 < W) {
+          const dm2 = this.mat[below - dir];
+          if (dm2 === 0 || (reg.state[dm2] === STATE.LIQUID && myDens > reg.density[dm2])) {
+            this._swap(i, below - dir, x, y, tx2, y + 1, curStamp);
+            return;
+          }
         }
       }
       // Horizontal dispersion
@@ -305,11 +312,16 @@ export class SandWorld {
           const tx = x + d * s;
           if (tx < 0 || tx >= W) break;
           const ti = y * W + tx;
-          if (this.mat[ti] === 0) {
+          const tm = this.mat[ti];
+          if (tm === 0) {
             this._swap(i, ti, x, y, tx, y, curStamp);
             return;
           }
-          if (reg.state[this.mat[ti]] !== STATE.LIQUID) break;
+          if (reg.state[tm] === STATE.LIQUID && myDens > reg.density[tm] && (this.rand() & 3) === 0) {
+            this._swap(i, ti, x, y, tx, y, curStamp);
+            return;
+          }
+          if (reg.state[tm] !== STATE.LIQUID) break;
         }
       }
       return;

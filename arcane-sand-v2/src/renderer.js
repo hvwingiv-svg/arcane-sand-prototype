@@ -82,7 +82,7 @@ export class PaletteRenderer {
     }
   }
 
-  render(spellSystem = null, showCastReticle = false) {
+  render(spellSystem = null, showCastReticle = false, wizard = null) {
     const w = this.world;
     const W = w.width;
     const H = w.height;
@@ -118,7 +118,6 @@ export class PaletteRenderer {
         }
 
         if (m === 0) {
-          // Subtle muted thermal halo in air only when air itself is hot (> 480°C)
           if (t > this.hotThresh) {
             const glow = Math.min(0.32, (t - this.hotThresh) / 600);
             const r = Math.min(255, (bgr + (hr - bgr) * glow) | 0);
@@ -140,14 +139,12 @@ export class PaletteRenderer {
         g = Math.max(0, Math.min(255, g + jitter));
         b = Math.max(0, Math.min(255, b + jitter));
 
-        // Top-surface highlight for liquids (high readability)
         if (this.hasSurf[m] && y > 0 && mat[i - W] === 0) {
           r = this.surfR[m];
           g = this.surfG[m];
           b = this.surfB[m];
         }
 
-        // Core heat cue for plasma/hot pixels (> 480°C)
         if (this.hasCore[m] && t > this.hotThresh) {
           const hot = Math.min(1, (t - this.hotThresh) / 280);
           r = (r + (this.coreR[m] - r) * hot) | 0;
@@ -160,7 +157,6 @@ export class PaletteRenderer {
           b = (b + (fb - b) * cold) | 0;
         }
 
-        // Blend translucent gases/liquids cleanly against muted background
         const op = this.opacity[m];
         if (op < 0.99) {
           r = (bgr + (r - bgr) * op) | 0;
@@ -172,7 +168,7 @@ export class PaletteRenderer {
       }
     }
 
-    // Plot in-flight Phase 3 spell stream droplets as pure simulation pixels (zero fake sprites)
+    // Plot in-flight spell stream droplets as pure simulation pixels (zero fake sprites)
     if (spellSystem && spellSystem.particles.length > 0 && !this.showThermal) {
       for (let k = 0; k < spellSystem.particles.length; k++) {
         const p = spellSystem.particles[k];
@@ -193,10 +189,35 @@ export class PaletteRenderer {
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(this.bufCanvas, 0, 0, this.canvas.width, this.canvas.height);
 
-    // Subtle crisp emitter indicator in Cast mode
-    if (showCastReticle && spellSystem) {
-      const sx = this.canvas.width / W;
-      const sy = this.canvas.height / H;
+    const sx = this.canvas.width / W;
+    const sy = this.canvas.height / H;
+
+    // Draw minimal pixel-art Wizard avatar
+    if (wizard) {
+      const wx = wizard.x * sx;
+      const wy = wizard.y * sy;
+      ctx.save();
+      // Robe body
+      ctx.fillStyle = wizard.oiled > 20 ? '#5c4128' : (wizard.wet > 20 ? '#2b6fa8' : '#2d4b73');
+      ctx.fillRect(wx - 3 * sx, wy - 9 * sy, 6 * sx, 9 * sy);
+      // Pointed hat
+      ctx.fillStyle = '#e0a944';
+      ctx.fillRect(wx - 4 * sx, wy - 10 * sy, 8 * sx, 1.5 * sy);
+      ctx.fillStyle = '#243a5a';
+      ctx.fillRect(wx - 2.5 * sx, wy - 13 * sy, 5 * sx, 3 * sy);
+      // Glowing eye
+      ctx.fillStyle = '#ffe082';
+      ctx.fillRect(wx + wizard.facing * 1.2 * sx, wy - 7.5 * sy, 1.2 * sx, 1.2 * sy);
+      // Subtle aim wand line
+      const mz = wizard.getMuzzle();
+      ctx.strokeStyle = 'rgba(224, 169, 68, 0.85)';
+      ctx.lineWidth = Math.max(1.5, sx * 0.6);
+      ctx.beginPath();
+      ctx.moveTo(wx, wy - wizard.h * 0.6 * sy);
+      ctx.lineTo(mz.x * sx + Math.cos(wizard.aimAngle) * 10, mz.y * sy + Math.sin(wizard.aimAngle) * 10);
+      ctx.stroke();
+      ctx.restore();
+    } else if (showCastReticle && spellSystem) {
       const ex = spellSystem.originX * sx;
       const ey = spellSystem.originY * sy;
       ctx.save();
@@ -204,10 +225,6 @@ export class PaletteRenderer {
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.arc(ex, ey, 6, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(ex, ey);
-      ctx.lineTo(ex + Math.cos(spellSystem.aimAngle) * 18, ey + Math.sin(spellSystem.aimAngle) * 18);
       ctx.stroke();
       ctx.restore();
     }
