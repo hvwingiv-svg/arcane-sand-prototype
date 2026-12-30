@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "background": {
+    "top": "#0b0f16",
+    "bottom": "#131924",
+    "strataJitter": 4
+  },
+  "temperatureCues": {
+    "hotThresholdC": 480,
+    "hotGlowColor": "#ffe082",
+    "coldThresholdC": -45,
+    "coldFrostColor": "#a8e6ff"
+  },
+  "elements": {
+    "air": { "color": "#0b0f16", "variance": 0, "opacity": 0 },
+    "stone": { "color": "#4f5968", "variance": 0.08, "opacity": 1.0 },
+    "sand": { "color": "#d9a84e", "variance": 0.10, "opacity": 1.0 },
+    "water": { "color": "#2e9bf0", "variance": 0.05, "opacity": 0.88, "surfaceHighlight": "#7fd0ff" },
+    "fire": { "color": "#ff7a18", "coreColor": "#ffe082", "variance": 0.18, "opacity": 0.96 },
+    "steam": { "color": "#d2e3f3", "variance": 0.07, "opacity": 0.56 }
+  }
+}
