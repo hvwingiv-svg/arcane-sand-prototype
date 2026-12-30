@@ -73,14 +73,18 @@ async function boot() {
 
   function resize() {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const w = Math.max(1, Math.floor(canvas.clientWidth * dpr));
-    const h = Math.max(1, Math.floor(canvas.clientHeight * dpr));
-    if (canvas.width !== w || canvas.height !== h) {
-      canvas.width = w;
-      canvas.height = h;
+    const cssW = Math.max(1, window.innerWidth);
+    const cssH = Math.max(1, window.innerHeight);
+    const scale = Math.min(cssW / SIM_W, cssH / SIM_H);
+    const fitW = Math.max(1, Math.floor(SIM_W * scale * dpr));
+    const fitH = Math.max(1, Math.floor(SIM_H * scale * dpr));
+    if (canvas.width !== fitW || canvas.height !== fitH) {
+      canvas.width = fitW;
+      canvas.height = fitH;
     }
   }
   window.addEventListener('resize', resize);
+  window.addEventListener('orientationchange', () => setTimeout(resize, 120));
   resize();
 
   function buildBrushUI() {
@@ -107,8 +111,21 @@ async function boot() {
 
   function canvasToSim(e) {
     const r = canvas.getBoundingClientRect();
-    const x = Math.floor(((e.clientX - r.left) / Math.max(1, r.width)) * SIM_W);
-    const y = Math.floor(((e.clientY - r.top) / Math.max(1, r.height)) * SIM_H);
+    const simAspect = SIM_W / SIM_H;
+    const rectAspect = r.width / Math.max(1, r.height);
+    let drawW = r.width;
+    let drawH = r.height;
+    let offX = 0;
+    let offY = 0;
+    if (rectAspect > simAspect) {
+      drawW = r.height * simAspect;
+      offX = (r.width - drawW) * 0.5;
+    } else {
+      drawH = r.width / simAspect;
+      offY = (r.height - drawH) * 0.5;
+    }
+    const x = Math.floor(((e.clientX - r.left - offX) / Math.max(1, drawW)) * SIM_W);
+    const y = Math.floor(((e.clientY - r.top - offY) / Math.max(1, drawH)) * SIM_H);
     return { x, y };
   }
 
