@@ -9,24 +9,58 @@
 import { STATE } from './registry.js';
 
 export class Wizard {
-  constructor(world, x, y) {
+  constructor(world, x, y, opts = {}) {
     this.world = world;
     this.x = x;
     this.y = y;
+    this.spawnX = x;
+    this.spawnY = y;
     this.w = 6;   // collision width (centered on x)
     this.h = 12;  // collision height (feet at y)
     this.vx = 0;
     this.vy = 0;
     this.grounded = false;
-    this.facing = 1;
-    this.aimAngle = 0;
+    this.facing = opts.facing ?? 1;
+    this.aimAngle = opts.facing === -1 ? Math.PI : 0;
     this.levitation = 100;
     this.maxLevitation = 100;
+    this.hp = 100;
+    this.maxHp = 100;
+    this.dead = false;
+    this.respawnTimer = 0;
+    this.hitFlash = 0;
+    this.isAI = Boolean(opts.isAI);
     this.wet = 0;    // 0..100
     this.oiled = 0;  // 0..100
     this.gravity = 360;
     this.moveSpeed = 68;
     this.jumpSpeed = 128;
+  }
+
+  takeDamage(amount) {
+    if (this.dead || amount <= 0) return;
+    this.hp = Math.max(0, this.hp - amount);
+    this.hitFlash = 0.14;
+    if (this.hp <= 0) {
+      this.dead = true;
+      this.respawnTimer = 2.0;
+      this.vx = 0;
+      this.vy = 0;
+    }
+  }
+
+  respawn(x = this.spawnX, y = this.spawnY) {
+    this.x = x;
+    this.y = y;
+    this.vx = 0;
+    this.vy = 0;
+    this.hp = this.maxHp;
+    this.levitation = this.maxLevitation;
+    this.dead = false;
+    this.respawnTimer = 0;
+    this.hitFlash = 0;
+    this.wet = 0;
+    this.oiled = 0;
   }
 
   _isSolidAt(px, py) {
@@ -55,6 +89,13 @@ export class Wizard {
    * { moveX: -1..1, jump: bool, aimX: number, aimY: number, aimActive: bool, cast: bool, rateScale: 0.22..1 }
    */
   step(dt, input) {
+    if (this.hitFlash > 0) this.hitFlash = Math.max(0, this.hitFlash - dt);
+    if (this.dead) {
+      this.respawnTimer -= dt;
+      if (this.respawnTimer <= 0) this.respawn();
+      return;
+    }
+
     const moveX = Math.max(-1, Math.min(1, input.moveX || 0));
     const targetVx = moveX * this.moveSpeed;
     this.vx += (targetVx - this.vx) * Math.min(1, dt * 14);
@@ -110,12 +151,16 @@ export class Wizard {
     this.x = Math.max(4, Math.min(this.world.width - 5, this.x));
     this.y = Math.max(this.h + 1, Math.min(this.world.height - 2, this.y));
 
-    // Environmental coatings (wet / oiled) & gentle liquid displacement
+    // Environmental coatings (wet / oiled), hazards (fire / steam), & gentle liquid displacement
     const reg = this.world.registry;
     const waterId = reg.slugToId.water;
     const oilId = reg.slugToId.oil;
+    const fireId = reg.slugToId.fire;
+    const steamId = reg.slugToId.steam;
     let inWater = false;
     let inOil = false;
+    let inFire = false;
+    let inSteam = false;
     const x0 = Math.floor(this.x - this.w * 0.5);
     const x1 = Math.floor(this.x + this.w * 0.5);
     const y0 = Math.floor(this.y - this.h);
@@ -125,7 +170,6 @@ export class Wizard {
         const m = this.world.getCell(px, py);
         if (m === waterId) {
           inWater = true;
-          // Gentle buoyancy drag & splash push
           const pushX = px + (this.vx >= 0 ? 2 : -2);
           if (Math.abs(this.vx) > 20 && this.world.inBounds(pushX, py - 1) && this.world.getCell(pushX, py - 1) === 0) {
             this.world.setCell(px, py, 0);
@@ -133,6 +177,10 @@ export class Wizard {
           }
         } else if (m === oilId) {
           inOil = true;
+        } else if (m === fireId) {
+          inFire = true;
+        } else if (m === steamId) {
+          inSteam = true;
         }
       }
     }
@@ -146,6 +194,12 @@ export class Wizard {
       this.oiled = Math.min(100, this.oiled + 140 * dt);
     } else {
       this.oiled = Math.max(0, this.oiled - 8 * dt);
+    }
+    if (inFire) {
+      const mult = this.oiled > 20 ? 1.85 : (this.wet > 20 ? 0.35 : 1.0);
+      this.takeDamage(26 * mult * dt);
+    } else if (inSteam) {
+      this.takeDamage(5 * dt);
     }
   }
 

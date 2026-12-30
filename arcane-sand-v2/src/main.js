@@ -3,6 +3,7 @@ import { SandWorld } from './world.js';
 import { PaletteRenderer } from './renderer.js';
 import { Wizard } from './wizard.js';
 import { SpellStackWand, SPELL_CARDS, SPELL_LIST } from './wands.js';
+import { WizardAI } from './ai.js';
 
 const SIM_W = 480;
 const SIM_H = 270;
@@ -50,6 +51,7 @@ async function boot() {
   const btnModeCast = document.getElementById('btn-mode-cast');
   const btnWandDrawer = document.getElementById('btn-wand-drawer');
   const btnCloseWand = document.getElementById('btn-close-wand');
+  const btnAI = document.getElementById('btn-ai');
   const btnTouch = document.getElementById('btn-touch');
   const btnThermal = document.getElementById('btn-thermal');
   const btnChunks = document.getElementById('btn-chunks');
@@ -76,8 +78,12 @@ async function boot() {
   let world = new SandWorld(SIM_W, SIM_H, registry);
   let palette = paletteDoc;
   let renderer = new PaletteRenderer(canvas, world, palette);
-  let wizard = new Wizard(world, 235, 174);
+  let wizard = new Wizard(world, 200, 174, { facing: 1 });
   let wand = new SpellStackWand(world, 5);
+  let aiWizard = new Wizard(world, 345, 198, { facing: -1, isAI: true });
+  let aiWand = new SpellStackWand(world, 5);
+  const aiCtrl = new WizardAI();
+  let aiEnabled = true;
 
   seedStarterRoom(world);
 
@@ -362,6 +368,17 @@ async function boot() {
     btnModeCast.setAttribute('aria-pressed', String(castMode));
     btnModeCast.textContent = castMode ? 'Cast: ON' : 'Cast';
   });
+  if (btnAI) {
+    btnAI.addEventListener('click', () => {
+      aiEnabled = !aiEnabled;
+      btnAI.dataset.active = String(aiEnabled);
+      btnAI.setAttribute('aria-pressed', String(aiEnabled));
+      btnAI.textContent = aiEnabled ? 'AI: ON' : 'AI';
+      if (!aiEnabled) {
+        aiWand.particles.length = 0;
+      }
+    });
+  }
   btnPause.addEventListener('click', () => {
     paused = !paused;
     btnPause.textContent = paused ? 'Play' : 'Pause';
@@ -369,11 +386,12 @@ async function boot() {
   });
   btnReset.addEventListener('click', () => {
     wand.particles.length = 0;
+    aiWand.particles.length = 0;
     seedStarterRoom(world);
-    wizard.x = 235;
-    wizard.y = 174;
-    wizard.vx = 0;
-    wizard.vy = 0;
+    wizard.respawn(200, 174);
+    wizard.facing = 1;
+    aiWizard.respawn(345, 198);
+    aiWizard.facing = -1;
   });
   btnThermal.addEventListener('click', () => {
     renderer.showThermal = !renderer.showThermal;
@@ -394,8 +412,10 @@ async function boot() {
         registry = buildRegistry(doc);
         world = new SandWorld(SIM_W, SIM_H, registry);
         renderer = new PaletteRenderer(canvas, world, palette);
-        wizard = new Wizard(world, 235, 174);
+        wizard = new Wizard(world, 200, 174, { facing: 1 });
         wand = new SpellStackWand(world, 5);
+        aiWizard = new Wizard(world, 345, 198, { facing: -1, isAI: true });
+        aiWand = new SpellStackWand(world, 5);
         selectedId = registry.slugToId.water ?? 1;
         seedStarterRoom(world);
         buildBrushUI();
@@ -435,17 +455,41 @@ async function boot() {
       const mz = wizard.getMuzzle();
       wand.setOrigin(mz.x, mz.y);
       wand.aimAngle = wizard.aimAngle;
-      if (input.cast) wand.tryCast(input.rateScale);
-      wand.step(dt);
+      if (input.cast && !wizard.dead) wand.tryCast(input.rateScale);
+      wand.step(dt, aiEnabled ? [aiWizard] : []);
+
+      if (aiEnabled) {
+        const aiInput = aiCtrl.update(dt, aiWizard, wizard, world);
+        aiWizard.step(dt, aiInput);
+        const amz = aiWizard.getMuzzle();
+        aiWand.setOrigin(amz.x, amz.y);
+        aiWand.aimAngle = aiWizard.aimAngle;
+        if (aiInput.cast && !aiWizard.dead) aiWand.tryCast(aiInput.rateScale);
+        aiWand.step(dt, [wizard]);
+      }
+
       world.step();
     }
 
-    renderer.render(wand, castMode, wizard);
+    renderer.render(
+      aiEnabled ? [wand, aiWand] : [wand],
+      castMode,
+      aiEnabled ? [wizard, aiWizard] : [wizard],
+    );
     statsEl.textContent = `${Math.round(fpsSmooth)} FPS · ${world.activeChunkCount}/${world.chunkCount}`;
     requestAnimationFrame(loop);
   }
 
-  window.__ARCANE_V2__ = { world, renderer, wizard, wand, getRegistry: () => registry };
+  window.__ARCANE_V2__ = {
+    world,
+    renderer,
+    wizard,
+    wand,
+    aiWizard,
+    aiWand,
+    aiCtrl,
+    getRegistry: () => registry,
+  };
   requestAnimationFrame(loop);
 }
 
