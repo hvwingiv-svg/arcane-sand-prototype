@@ -82,7 +82,7 @@ export class PaletteRenderer {
     }
   }
 
-  render() {
+  render(spellSystem = null, showCastReticle = false) {
     const w = this.world;
     const W = w.width;
     const H = w.height;
@@ -172,11 +172,45 @@ export class PaletteRenderer {
       }
     }
 
+    // Plot in-flight Phase 3 spell stream droplets as pure simulation pixels (zero fake sprites)
+    if (spellSystem && spellSystem.particles.length > 0 && !this.showThermal) {
+      for (let k = 0; k < spellSystem.particles.length; k++) {
+        const p = spellSystem.particles[k];
+        const px = p.x | 0;
+        const py = p.y | 0;
+        if (px < 0 || px >= W || py < 0 || py >= H) continue;
+        const m = p.matId;
+        const r = this.hasSurf[m] ? this.surfR[m] : (this.hasCore[m] ? this.coreR[m] : this.baseR[m]);
+        const g = this.hasSurf[m] ? this.surfG[m] : (this.hasCore[m] ? this.coreG[m] : this.baseG[m]);
+        const b = this.hasSurf[m] ? this.surfB[m] : (this.hasCore[m] ? this.coreB[m] : this.baseB[m]);
+        out[py * W + px] = (0xff000000 | (b << 16) | (g << 8) | r) >>> 0;
+      }
+    }
+
     this.bufCtx.putImageData(this.imageData, 0, 0);
 
     const ctx = this.ctx;
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(this.bufCanvas, 0, 0, this.canvas.width, this.canvas.height);
+
+    // Subtle crisp emitter indicator in Cast mode
+    if (showCastReticle && spellSystem) {
+      const sx = this.canvas.width / W;
+      const sy = this.canvas.height / H;
+      const ex = spellSystem.originX * sx;
+      const ey = spellSystem.originY * sy;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(224, 169, 68, 0.85)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(ex, ey, 6, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(ex, ey);
+      ctx.lineTo(ex + Math.cos(spellSystem.aimAngle) * 18, ey + Math.sin(spellSystem.aimAngle) * 18);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     if (this.showChunks) {
       const sx = this.canvas.width / W;

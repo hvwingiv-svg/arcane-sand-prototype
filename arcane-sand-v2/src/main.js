@@ -1,6 +1,7 @@
 import { buildRegistry } from './registry.js';
 import { SandWorld } from './world.js';
 import { PaletteRenderer } from './renderer.js';
+import { SingleSpellSystem } from './spell.js';
 
 const SIM_W = 480;
 const SIM_H = 270;
@@ -41,6 +42,8 @@ async function boot() {
   const brushSizeInput = document.getElementById('brush-size');
   const btnPause = document.getElementById('btn-pause');
   const btnReset = document.getElementById('btn-reset');
+  const btnModeCast = document.getElementById('btn-mode-cast');
+  const btnSpellToggle = document.getElementById('btn-spell-toggle');
   const btnThermal = document.getElementById('btn-thermal');
   const btnChunks = document.getElementById('btn-chunks');
   const flowInput = document.getElementById('flow-json-input');
@@ -56,11 +59,13 @@ async function boot() {
   let world = new SandWorld(SIM_W, SIM_H, registry);
   let palette = paletteDoc;
   let renderer = new PaletteRenderer(canvas, world, palette);
+  let spells = new SingleSpellSystem(world);
 
   seedStarterBasin(world);
 
   let selectedId = registry.slugToId.water ?? 1;
   let brushRadius = Number(brushSizeInput.value) || 8;
+  let castMode = false;
   let paused = false;
   let painting = false;
   let fpsSmooth = 60;
@@ -107,16 +112,33 @@ async function boot() {
     return { x, y };
   }
 
+  let pointerSimX = SIM_W * 0.65;
+  let pointerSimY = SIM_H * 0.65;
+
   canvas.addEventListener('pointerdown', (e) => {
     painting = true;
     try { canvas.setPointerCapture(e.pointerId); } catch {}
     const { x, y } = canvasToSim(e);
-    world.paintDisc(x, y, brushRadius, e.button === 2 ? 0 : selectedId);
+    pointerSimX = x;
+    pointerSimY = y;
+    if (castMode && e.button !== 2) {
+      spells.aimAt(x, y);
+      spells.tryCast(1.0);
+    } else {
+      world.paintDisc(x, y, brushRadius, e.button === 2 ? 0 : selectedId);
+    }
   });
   canvas.addEventListener('pointermove', (e) => {
-    if (!painting) return;
     const { x, y } = canvasToSim(e);
-    world.paintDisc(x, y, brushRadius, e.buttons === 2 ? 0 : selectedId);
+    pointerSimX = x;
+    pointerSimY = y;
+    if (castMode) spells.aimAt(x, y);
+    if (!painting) return;
+    if (castMode && e.buttons !== 2) {
+      spells.tryCast(1.0);
+    } else {
+      world.paintDisc(x, y, brushRadius, e.buttons === 2 ? 0 : selectedId);
+    }
   });
   const stopPaint = () => { painting = false; };
   canvas.addEventListener('pointerup', stopPaint);
@@ -127,13 +149,31 @@ async function boot() {
     brushRadius = Number(brushSizeInput.value) || 8;
   });
 
+  if (btnModeCast) {
+    btnModeCast.addEventListener('click', () => {
+      castMode = !castMode;
+      btnModeCast.dataset.active = String(castMode);
+      if (btnSpellToggle) btnSpellToggle.hidden = !castMode;
+    });
+  }
+  if (btnSpellToggle) {
+    btnSpellToggle.addEventListener('click', () => {
+      const next = spells.activeSpellId === 'water_jet' ? 'fire_bolt' : 'water_jet';
+      spells.setSpell(next);
+      btnSpellToggle.textContent = spells.getActiveSpell().name;
+    });
+  }
+
   btnPause.addEventListener('click', () => {
     paused = !paused;
     btnPause.textContent = paused ? 'Play' : 'Pause';
     btnPause.dataset.active = String(paused);
   });
 
-  btnReset.addEventListener('click', () => seedStarterBasin(world));
+  btnReset.addEventListener('click', () => {
+    spells.particles.length = 0;
+    seedStarterBasin(world);
+  });
 
   btnThermal.addEventListener('click', () => {
     renderer.showThermal = !renderer.showThermal;
@@ -155,6 +195,7 @@ async function boot() {
         registry = buildRegistry(doc);
         world = new SandWorld(SIM_W, SIM_H, registry);
         renderer = new PaletteRenderer(canvas, world, palette);
+        spells = new SingleSpellSystem(world);
         selectedId = registry.slugToId.water ?? 1;
         seedStarterBasin(world);
         buildBrushUI();
@@ -167,17 +208,24 @@ async function boot() {
   });
 
   function loop(ts) {
-    const dt = Math.max(0.001, (ts - lastTs) / 1000);
+    const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
     lastTs = ts;
     fpsSmooth = fpsSmooth * 0.9 + (1 / dt) * 0.1;
 
-    if (!paused) world.step();
-    renderer.render();
+    if (!paused) {
+      if (painting && castMode) {
+        spells.aimAt(pointerSimX, pointerSimY);
+        spells.tryCast(1.0);
+      }
+      spells.step(dt);
+      world.step();
+    }
+    renderer.render(spells, castMode);
     statsEl.textContent = `${Math.round(fpsSmooth)} FPS · ${world.activeChunkCount}/${world.chunkCount} chunks`;
     requestAnimationFrame(loop);
   }
 
-  window.__ARCANE_V2__ = { world, renderer, getRegistry: () => registry };
+  window.__ARCANE_V2__ = { world, renderer, spells, getRegistry: () => registry };
   requestAnimationFrame(loop);
 }
 
