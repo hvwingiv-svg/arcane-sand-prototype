@@ -1,0 +1,159 @@
+/**
+ * Phase 3 — Minimal Playable Wizard Entity for Arcane Sand v2.
+ * - Walk, jump, and short levitation burst driven by unified `InputFrame`
+ * - 1–2px step-up pixel collision so the wizard glides over Sand slopes
+ * - Basic environmental coatings (`wet`, `oiled`)
+ * - Displaces real liquid pixels when wading/plunging
+ */
+
+import { STATE } from './registry.js';
+
+export class Wizard {
+  constructor(world, x, y) {
+    this.world = world;
+    this.x = x;
+    this.y = y;
+    this.w = 6;   // collision width (centered on x)
+    this.h = 12;  // collision height (feet at y)
+    this.vx = 0;
+    this.vy = 0;
+    this.grounded = false;
+    this.facing = 1;
+    this.aimAngle = 0;
+    this.levitation = 100;
+    this.maxLevitation = 100;
+    this.wet = 0;    // 0..100
+    this.oiled = 0;  // 0..100
+    this.gravity = 360;
+    this.moveSpeed = 68;
+    this.jumpSpeed = 128;
+  }
+
+  _isSolidAt(px, py) {
+    if (px < 1 || px >= this.world.width - 1 || py >= this.world.height - 1) return true;
+    if (py < 1) return false;
+    const m = this.world.getCell(px | 0, py | 0);
+    const st = this.world.registry.state[m];
+    return st === STATE.SOLID || st === STATE.POWDER;
+  }
+
+  _hitsTerrain(cx, feetY) {
+    const x0 = Math.floor(cx - this.w * 0.5);
+    const x1 = Math.floor(cx + this.w * 0.5 - 0.01);
+    const y0 = Math.floor(feetY - this.h);
+    const y1 = Math.floor(feetY - 0.01);
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        if (this._isSolidAt(x, y)) return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Unified InputFrame:
+   * { moveX: -1..1, jump: bool, aimX: number, aimY: number, aimActive: bool, cast: bool, rateScale: 0.22..1 }
+   */
+  step(dt, input) {
+    const moveX = Math.max(-1, Math.min(1, input.moveX || 0));
+    const targetVx = moveX * this.moveSpeed;
+    this.vx += (targetVx - this.vx) * Math.min(1, dt * 14);
+    if (Math.abs(moveX) > 0.1) this.facing = moveX > 0 ? 1 : -1;
+
+    // Aiming from unified InputFrame
+    if (input.aimActive && (input.aimX !== 0 || input.aimY !== 0)) {
+      this.aimAngle = Math.atan2(input.aimY, input.aimX);
+      this.facing = Math.cos(this.aimAngle) >= 0 ? 1 : -1;
+    }
+
+    // Jump & short levitation burst
+    if (input.jump) {
+      if (this.grounded) {
+        this.vy = -this.jumpSpeed;
+        this.grounded = false;
+      } else if (this.levitation > 0) {
+        this.vy = Math.max(-105, this.vy - 520 * dt);
+        this.levitation = Math.max(0, this.levitation - 65 * dt);
+      }
+    } else if (this.grounded) {
+      this.levitation = Math.min(this.maxLevitation, this.levitation + 85 * dt);
+    }
+
+    // Gravity
+    this.vy = Math.min(240, this.vy + this.gravity * dt);
+
+    // Horizontal move with 1–2px step-up over Sand slopes
+    const nextX = this.x + this.vx * dt;
+    if (!this._hitsTerrain(nextX, this.y)) {
+      this.x = nextX;
+    } else if (!this._hitsTerrain(nextX, this.y - 1)) {
+      this.x = nextX;
+      this.y -= 1;
+    } else if (!this._hitsTerrain(nextX, this.y - 2)) {
+      this.x = nextX;
+      this.y -= 2;
+    } else {
+      this.vx = 0;
+    }
+
+    // Vertical move
+    const nextY = this.y + this.vy * dt;
+    if (!this._hitsTerrain(this.x, nextY)) {
+      this.y = nextY;
+      this.grounded = false;
+    } else {
+      if (this.vy > 0) this.grounded = true;
+      this.vy = 0;
+    }
+
+    // Clamp to world bounds
+    this.x = Math.max(4, Math.min(this.world.width - 5, this.x));
+    this.y = Math.max(this.h + 1, Math.min(this.world.height - 2, this.y));
+
+    // Environmental coatings (wet / oiled) & gentle liquid displacement
+    const reg = this.world.registry;
+    const waterId = reg.slugToId.water;
+    const oilId = reg.slugToId.oil;
+    let inWater = false;
+    let inOil = false;
+    const x0 = Math.floor(this.x - this.w * 0.5);
+    const x1 = Math.floor(this.x + this.w * 0.5);
+    const y0 = Math.floor(this.y - this.h);
+    const y1 = Math.floor(this.y);
+    for (let py = y0; py <= y1; py++) {
+      for (let px = x0; px <= x1; px++) {
+        const m = this.world.getCell(px, py);
+        if (m === waterId) {
+          inWater = true;
+          // Gentle buoyancy drag & splash push
+          const pushX = px + (this.vx >= 0 ? 2 : -2);
+          if (Math.abs(this.vx) > 20 && this.world.inBounds(pushX, py - 1) && this.world.getCell(pushX, py - 1) === 0) {
+            this.world.setCell(px, py, 0);
+            this.world.setCell(pushX, py - 1, waterId);
+          }
+        } else if (m === oilId) {
+          inOil = true;
+        }
+      }
+    }
+    if (inWater) {
+      this.wet = Math.min(100, this.wet + 140 * dt);
+      this.oiled = Math.max(0, this.oiled - 40 * dt);
+    } else {
+      this.wet = Math.max(0, this.wet - 12 * dt);
+    }
+    if (inOil) {
+      this.oiled = Math.min(100, this.oiled + 140 * dt);
+    } else {
+      this.oiled = Math.max(0, this.oiled - 8 * dt);
+    }
+  }
+
+  getMuzzle() {
+    const cy = this.y - this.h * 0.6;
+    return {
+      x: this.x + Math.cos(this.aimAngle) * 7,
+      y: cy + Math.sin(this.aimAngle) * 7,
+    };
+  }
+}

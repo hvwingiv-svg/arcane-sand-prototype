@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Arcane Sand v2 — Core Physics</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Arcane Sand v2</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%230b0f16'/%3E%3Cpath d='M8 2L13 13H3Z' fill='%23e0a944'/%3E%3Ccircle cx='8' cy='9' r='2' fill='%232e9bf0'/%3E%3C/svg%3E" />
   <style>
     * { box-sizing: border-box; }
@@ -16,6 +16,7 @@
       background: #0b0f16;
       color: #e8eef6;
       font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+      overscroll-behavior: none;
     }
     #sim-canvas {
       position: fixed;
@@ -40,7 +41,7 @@
       justify-content: space-between;
       gap: 4px;
       pointer-events: none;
-      z-index: 10;
+      z-index: 12;
     }
     .group {
       display: flex;
@@ -69,7 +70,9 @@
       align-items: center;
       gap: 4px;
       white-space: nowrap;
+      transition: background 120ms ease, border-color 120ms ease, transform 80ms ease;
     }
+    .btn:active, .brush-btn:active { transform: scale(0.96); }
     [hidden], .btn[hidden], .brush-btn[hidden] { display: none !important; }
     .btn[data-active="true"], .brush-btn[data-active="true"] {
       background: #e0a944;
@@ -99,7 +102,149 @@
       color: #9aa9bf;
       padding: 0 3px;
     }
-    input[type="range"] { width: 58px; accent-color: #e0a944; }
+    input[type="range"] { width: 54px; accent-color: #e0a944; }
+
+    /* Smooth Animated 5-Slot Non-Shuffle Wand Drawer (Phase 4) */
+    #wand-drawer {
+      position: fixed;
+      left: 50%;
+      bottom: max(8px, env(safe-area-inset-bottom, 0px));
+      width: min(460px, calc(100dvw - 14px));
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(12, 17, 26, 0.96);
+      border: 1px solid rgba(224, 169, 68, 0.45);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72);
+      backdrop-filter: blur(10px);
+      z-index: 25;
+      transform: translate(-50%, 16px);
+      opacity: 0;
+      pointer-events: none;
+      transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
+    }
+    #wand-drawer[data-open="true"] {
+      transform: translate(-50%, 0);
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .drawer-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .drawer-sub {
+      font-size: 10px;
+      color: #9aa9bf;
+      font-weight: 500;
+    }
+    .slot-row {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 5px;
+      margin-bottom: 8px;
+    }
+    .spell-slot {
+      padding: 6px 4px;
+      border-radius: 8px;
+      border: 1.5px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.05);
+      color: #e8eef6;
+      cursor: pointer;
+      touch-action: manipulation;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      text-align: center;
+      font-size: 9.5px;
+      font-weight: 600;
+      transition: transform 120ms ease, border-color 120ms ease, background 120ms ease;
+    }
+    .spell-slot[data-selected="true"] {
+      border-color: #e0a944;
+      background: rgba(224, 169, 68, 0.22);
+      transform: translateY(-2px);
+    }
+    .spell-tag {
+      font-size: 8px;
+      font-family: ui-monospace, monospace;
+      padding: 1px 4px;
+      border-radius: 4px;
+      color: #14171d;
+      font-weight: 800;
+    }
+    .spell-palette {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      padding-top: 6px;
+      border-top: 1px solid rgba(255, 255, 255, 0.12);
+    }
+
+    /* Translucent Dual Touch Joysticks (Left: Move/Jump, Right: Aim/Auto-Fire) */
+    #touch-deck {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 15;
+    }
+    #touch-deck[hidden] { display: none !important; }
+    .touch-stick {
+      position: fixed;
+      bottom: max(14px, env(safe-area-inset-bottom, 0px));
+      width: 96px;
+      height: 96px;
+      border-radius: 999px;
+      background: rgba(11, 15, 22, 0.56);
+      border: 1.5px solid rgba(255, 255, 255, 0.24);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: auto;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    #move-stick { left: max(14px, env(safe-area-inset-left, 0px)); }
+    #aim-stick {
+      right: max(14px, env(safe-area-inset-right, 0px));
+      --aim-power: 0;
+    }
+    #move-stick[data-active="true"] { border-color: #e0a944; }
+    #aim-stick[data-active="true"] {
+      border-color: #ff9c42;
+      box-shadow: 0 0 calc(4px + 14px * var(--aim-power)) rgba(255, 148, 52, calc(0.25 + 0.45 * var(--aim-power)));
+    }
+    .stick-knob {
+      width: 38px;
+      height: 38px;
+      border-radius: 999px;
+      background: rgba(24, 32, 46, 0.9);
+      border: 2px solid #e0a944;
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      color: #ffcf8f;
+    }
+    #aim-knob {
+      background: rgba(34, 24, 18, 0.9);
+      border-color: #ff9c42;
+    }
+    .aim-dz {
+      position: absolute;
+      width: 24%;
+      height: 24%;
+      border-radius: 999px;
+      border: 1px dashed rgba(255, 196, 128, 0.4);
+      pointer-events: none;
+    }
+
     @media (max-width: 640px), (max-height: 500px) {
       .hud { gap: 3px; }
       .group { padding: 2px 4px; gap: 2px; border-radius: 6px; }
@@ -107,27 +252,31 @@
       .swatch { width: 7px; height: 7px; }
       .meta { font-size: 9px; }
       .size-label { font-size: 9px; }
-      input[type="range"] { width: 44px; }
+      input[type="range"] { width: 42px; }
       #board-name { display: none; }
+      .touch-stick { width: 74px; height: 74px; bottom: max(10px, env(safe-area-inset-bottom, 0px)); }
+      .stick-knob { width: 28px; height: 28px; font-size: 11px; }
     }
   </style>
 </head>
 <body>
   <canvas id="sim-canvas"></canvas>
+
   <header class="hud">
     <div class="group">
-      <div id="brush-list" style="display:flex;flex-wrap:wrap;gap:4px;"></div>
+      <div id="brush-list" style="display:flex;flex-wrap:wrap;gap:3px;"></div>
       <label class="size-label">Size <input id="brush-size" type="range" min="2" max="24" value="8" /></label>
     </div>
     <div class="group">
-      <button id="btn-mode-cast" type="button" class="btn" data-active="false">Cast</button>
-      <button id="btn-spell-toggle" type="button" class="btn" hidden>Water Jet</button>
+      <button id="btn-mode-cast" type="button" class="btn" data-active="false" aria-pressed="false">Cast</button>
+      <button id="btn-wand-drawer" type="button" class="btn" data-active="false" aria-expanded="false">Wand</button>
+      <button id="btn-touch" type="button" class="btn" data-active="false" aria-pressed="false">Touch</button>
       <button id="btn-thermal" type="button" class="btn" data-active="false">Heat</button>
       <button id="btn-chunks" type="button" class="btn" data-active="false">Chunks</button>
       <button id="btn-pause" type="button" class="btn" data-active="false">Pause</button>
       <button id="btn-reset" type="button" class="btn">Reset</button>
       <label class="btn">
-        Load JSON
+        JSON
         <input id="flow-json-input" type="file" accept="application/json,.json" hidden />
       </label>
     </div>
@@ -136,6 +285,31 @@
       <span id="stats" class="meta">60 FPS</span>
     </div>
   </header>
-  <script type="module" src="./src/main.js?v=2"></script>
+
+  <!-- Dual Touch Joysticks -->
+  <div id="touch-deck" hidden>
+    <div id="move-stick" class="touch-stick" role="application" aria-label="Move and Jump Joystick" data-active="false">
+      <div id="move-knob" class="stick-knob"></div>
+    </div>
+    <div id="aim-stick" class="touch-stick" role="application" aria-label="Aim and Auto-Fire Joystick" data-active="false">
+      <span class="aim-dz" aria-hidden="true"></span>
+      <div id="aim-knob" class="stick-knob">⌖</div>
+    </div>
+  </div>
+
+  <!-- Smooth Animated 5-Slot Non-Shuffle Wand Editor (Tap-to-Select / Tap-to-Swap) -->
+  <section id="wand-drawer" data-open="false" aria-label="Non-Shuffle Wand Editor">
+    <div class="drawer-head">
+      <div>
+        <div>Non-Shuffle Spell Stack (5 Slots)</div>
+        <div class="drawer-sub">Tap a slot to select, tap another slot to swap, or pick a card below.</div>
+      </div>
+      <button id="btn-close-wand" type="button" class="btn">✕</button>
+    </div>
+    <div id="wand-slot-row" class="slot-row"></div>
+    <div id="spell-palette" class="spell-palette"></div>
+  </section>
+
+  <script type="module" src="./src/main.js?v=3"></script>
 </body>
 </html>
