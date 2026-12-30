@@ -22,6 +22,8 @@
       inset: 0;
       width: 100%;
       height: 100%;
+      object-fit: contain;
+      object-position: center;
       image-rendering: pixelated;
       touch-action: none;
       cursor: crosshair;
@@ -29,14 +31,14 @@
     }
     .hud {
       position: fixed;
-      top: 8px;
-      left: 8px;
-      right: 8px;
+      top: max(6px, env(safe-area-inset-top, 0px));
+      left: max(6px, env(safe-area-inset-left, 0px));
+      right: max(6px, env(safe-area-inset-right, 0px));
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 6px;
+      gap: 4px;
       pointer-events: none;
       z-index: 10;
     }
@@ -44,17 +46,18 @@
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 4px;
-      padding: 4px 6px;
-      border-radius: 8px;
+      gap: 3px;
+      padding: 3px 5px;
+      border-radius: 7px;
       background: rgba(11, 15, 22, 0.88);
       border: 1px solid rgba(255, 255, 255, 0.12);
       pointer-events: auto;
       backdrop-filter: blur(6px);
+      max-width: 100%;
     }
     .btn, .brush-btn {
-      padding: 4px 8px;
-      border-radius: 6px;
+      padding: 3px 7px;
+      border-radius: 5px;
       border: 1px solid rgba(255, 255, 255, 0.14);
       background: rgba(255, 255, 255, 0.06);
       color: #e8eef6;
@@ -63,7 +66,8 @@
       cursor: pointer;
       display: inline-flex;
       align-items: center;
-      gap: 5px;
+      gap: 4px;
+      white-space: nowrap;
     }
     .btn[data-active="true"], .brush-btn[data-active="true"] {
       background: #e0a944;
@@ -71,27 +75,39 @@
       border-color: #e0a944;
     }
     .swatch {
-      width: 9px;
-      height: 9px;
+      width: 8px;
+      height: 8px;
       border-radius: 2px;
       border: 1px solid rgba(255, 255, 255, 0.35);
       display: inline-block;
+      flex-shrink: 0;
     }
     .meta {
-      font-size: 11px;
+      font-size: 10px;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       color: #9aa9bf;
-      padding: 0 4px;
+      padding: 0 3px;
+      white-space: nowrap;
     }
     .size-label {
       display: inline-flex;
       align-items: center;
-      gap: 5px;
-      font-size: 11px;
+      gap: 4px;
+      font-size: 10px;
       color: #9aa9bf;
-      padding: 0 4px;
+      padding: 0 3px;
     }
-    input[type="range"] { width: 68px; accent-color: #e0a944; }
+    input[type="range"] { width: 58px; accent-color: #e0a944; }
+    @media (max-width: 640px), (max-height: 500px) {
+      .hud { gap: 3px; }
+      .group { padding: 2px 4px; gap: 2px; border-radius: 6px; }
+      .btn, .brush-btn { padding: 2px 5px; font-size: 9.5px; gap: 3px; }
+      .swatch { width: 7px; height: 7px; }
+      .meta { font-size: 9px; }
+      .size-label { font-size: 9px; }
+      input[type="range"] { width: 44px; }
+      #board-name { display: none; }
+    }
   </style>
 </head>
 <body>
