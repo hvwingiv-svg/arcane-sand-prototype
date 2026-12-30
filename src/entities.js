@@ -41,6 +41,7 @@ export class Wizard {
 
     this.x = x;
     this.y = y;
+    this.spawn = opts.spawn ? { x: opts.spawn.x, y: opts.spawn.y } : { x, y };
     this.vx = 0;
     this.vy = 0;
     this.w = 11;
@@ -364,6 +365,31 @@ export class GameSimulation {
     this.world.splashCallbacks = [(ev) => {
       this.onSplash(ev);
     }];
+  }
+
+  addRivalWizard(x, y, wands, opts = {}) {
+    const id = opts.id || 'rival';
+    this.removeRivalWizard(id);
+    this.world.paintCircle(x, y - 10, 14, MAT.AIR, true);
+    const rival = new Wizard(x, y, wands, {
+      id,
+      name: opts.name || 'Rival',
+      isPlayer: false,
+      palette: opts.palette,
+      spawn: { x, y },
+    });
+    rival.facing = x >= this.wizard.x ? -1 : 1;
+    this.wizards.push(rival);
+    this.wizardById.set(rival.id, rival);
+    return rival;
+  }
+
+  removeRivalWizard(id = 'rival') {
+    const idx = this.wizards.findIndex((w) => w.id === id);
+    if (idx >= 0) this.wizards.splice(idx, 1);
+    this.wizardById.delete(id);
+    this._lastStreamByOwner.delete(id);
+    this.projectiles = this.projectiles.filter((p) => p.owner !== id);
   }
 
   onSplash(ev) {
@@ -858,7 +884,7 @@ export class GameSimulation {
   }
 
   _respawnWizard(wiz) {
-    const pt = this.spawn || this.spawnPoints[0];
+    const pt = wiz.spawn || this.spawn || this.spawnPoints[0];
     this.world.paintCircle(pt.x, pt.y - 10, 14, MAT.AIR, true);
     wiz.x = pt.x;
     wiz.y = pt.y;

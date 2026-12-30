@@ -24,6 +24,7 @@ import {
 import { PixelWorld } from './world.js';
 import { generateCavern, getBiomeName } from './worldgen.js';
 import { SPELLS, getSpell, createStarterWands, generateProceduralWand, createCustomGunsmithWand } from './wands.js';
+import { RivalWizardAI, RIVAL_PALETTE } from './ai.js';
 import { GameSimulation } from './entities.js';
 import { PixelRenderer } from './renderer.js';
 import { initWasmAccelerator } from './wasm-bridge.js';
@@ -132,6 +133,35 @@ export function bootArcaneSandApp(root = document) {
     metrics.viewH
   );
   const renderer = new PixelRenderer(canvas, world, metrics.viewW, metrics.viewH);
+  const rivalAI = new RivalWizardAI();
+  let rivalEnabled = true;
+  function spawnRivalInArena() {
+    if (!rivalEnabled) return null;
+    const rx = Math.max(32, Math.min(world.width - 32, sim.wizard.x + 125));
+    const ry = sim.wizard.y;
+    return sim.addRivalWizard(rx, ry, createStarterWands(), {
+      id: 'rival',
+      name: 'Rival',
+      palette: RIVAL_PALETTE,
+    });
+  }
+  spawnRivalInArena();
+  const toggleAiBtn = document.getElementById('toggle-ai');
+  if (toggleAiBtn) {
+    toggleAiBtn.addEventListener('click', () => {
+      rivalEnabled = !rivalEnabled;
+      toggleAiBtn.dataset.active = String(rivalEnabled);
+      toggleAiBtn.setAttribute('aria-pressed', String(rivalEnabled));
+      toggleAiBtn.textContent = rivalEnabled ? 'AI: ON' : 'AI';
+      if (rivalEnabled) {
+        spawnRivalInArena();
+        showToast('AI Rival spawned (same wands & physics)');
+      } else {
+        sim.removeRivalWizard('rival');
+        showToast('AI Rival disabled');
+      }
+    });
+  }
   initWasmAccelerator(world).then((wasmCore) => {
     if (wasmCore) {
       console.info('[Arcane] Rust+C++17 WASM Fake-GI active (JS exact water/sim/shaders)');
@@ -1405,6 +1435,7 @@ export function bootArcaneSandApp(root = document) {
       metrics.viewH
     );
     bindWandBrokenHook(sim);
+    spawnRivalInArena();
     seedStarterLight();
     if (window.__ARCANE_SAND__) window.__ARCANE_SAND__.sim = sim;
     renderWandSlots();
@@ -1466,7 +1497,13 @@ export function bootArcaneSandApp(root = document) {
       } else {
         world.step(rx0, ry0, rx1, ry1);
       }
-      sim.step(FIXED_DT, input);
+      const rival = rivalEnabled ? sim.wizardById.get('rival') : null;
+      if (rival) {
+        const rivalInput = rivalAI.update(FIXED_DT, rival, sim.wizard, world);
+        sim.step(FIXED_DT, { player: input, rival: rivalInput });
+      } else {
+        sim.step(FIXED_DT, input);
+      }
       simAccum -= FIXED_DT;
       subSteps++;
     }
