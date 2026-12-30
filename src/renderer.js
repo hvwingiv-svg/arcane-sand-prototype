@@ -620,10 +620,10 @@ export class PixelRenderer {
       }
     }
 
-    // 1b. Smoothly animated elemental mixing gradients (works for BOTH WASM & JS renderers; zero cost on unmixed cells)
+    // 1b. Smoothly animated elemental mixing gradients (works for BOTH WASM & JS renderers; zero cost when no cells are mixed)
     const mixKind = world.mixKind;
     const mixConc = world.mixConc;
-    if (mixKind && mixConc) {
+    if (mixKind && mixConc && world.hasMixedCells) {
       for (let sy = 0; sy < vh; sy++) {
         const wy = camY + sy;
         const wRow = wy * W + camX;
@@ -718,7 +718,14 @@ export class PixelRenderer {
 
     // 2B. Real-time dynamic shadow casting (umbra/penumbra), emissive glows & fake GI bounce
     if (this.lighting && this.lighting.enabled) {
-      this.lighting.compute(world, sim, camX, camY, vw, vh);
+      const camMoved = this._lastLightCamX !== camX || this._lastLightCamY !== camY || this._lastLightVw !== vw || this._lastLightVh !== vh;
+      if (camMoved || ((world.tick & 1) === 0)) {
+        this.lighting.compute(world, sim, camX, camY, vw, vh);
+        this._lastLightCamX = camX;
+        this._lastLightCamY = camY;
+        this._lastLightVw = vw;
+        this._lastLightVh = vh;
+      }
       this.lighting.composite(ctx, cw, ch, vw, vh);
     }
 

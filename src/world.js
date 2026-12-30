@@ -86,6 +86,8 @@ export class PixelWorld {
     // Smooth elemental mixing concentration channels (0=none, 1=acid, 2=dirt/mud, 3=slime)
     this.mixKind = new Uint8Array(this.size);
     this.mixConc = new Uint8Array(this.size);
+    this.hasMixedCells = false;
+    this._waterChunkStamp = new Uint32Array(this.chunkCount);
     this.waterClumping = 0.72;        // 0.0 (loose) .. 1.0 (tight cohesive clumps)
     this.dropletSoakThreshold = 1;    // max water neighbors for lone drops to soak & wet surface
 
@@ -131,6 +133,8 @@ export class PixelWorld {
     this._wetList.length = 0;
     this.mixKind.fill(0);
     this.mixConc.fill(0);
+    this.hasMixedCells = false;
+    this._waterChunkStamp.fill(0);
     this.curActive.fill(0);
     this.nextActive.fill(0);
     this._pendingExplosions.length = 0;
@@ -782,6 +786,11 @@ export class PixelWorld {
               }
               continue;
             }
+            if (m === MAT.WATER) {
+              this._waterChunkStamp[ci] = stamp;
+            } else if (MAT_STATE[m] === STATE.SOLID && m !== MAT.EMBER && this.charge[i] === 0) {
+              continue;
+            }
 
             updatedCells++;
             this._stepCell(x, y, i, m, stamp);
@@ -845,7 +854,7 @@ export class PixelWorld {
       const cRow = cy * this.chunksX;
       for (let cx = cMinX; cx <= cMaxX; cx++) {
         const ci = cRow + cx;
-        if (this.curMinX[ci] > this.curMaxX[ci] && this.nextMinX[ci] > this.nextMaxX[ci]) continue;
+        if (this._waterChunkStamp[ci] !== stamp) continue;
         hasActiveChunk = true;
         const rMinX = this.curMinX[ci] <= this.curMaxX[ci] ? this.curMinX[ci] : (cx << 5);
         const rMaxX = this.curMinX[ci] <= this.curMaxX[ci] ? this.curMaxX[ci] : ((cx << 5) + 31);
@@ -874,7 +883,7 @@ export class PixelWorld {
         for (let xi = scanX0; xi <= scanX1; xi++) {
           const x = flip ? (scanX1 - (xi - scanX0)) : xi;
           const ci = cRow + (x >> 5);
-          if (this.curMinX[ci] > this.curMaxX[ci] && this.nextMinX[ci] > this.nextMaxX[ci]) {
+          if (this._waterChunkStamp[ci] !== stamp) {
             continue;
           }
           const i = rowOff + x;
@@ -2782,6 +2791,7 @@ export class PixelWorld {
           this.mixConc[ni] = Math.min(255, Math.max(this.mixConc[ni], 210));
           this.mixKind[i] = 1;
           this.mixConc[i] = Math.min(255, this.mixConc[i] + 125);
+          this.hasMixedCells = true;
           this.wake(x, y, 2);
           this.wake(nx, ny, 2);
           return true;
@@ -2791,12 +2801,14 @@ export class PixelWorld {
             if (this.mixConc[i] < 230 && (this.rand() & 3) === 0) {
               this.mixKind[i] = 2;
               this.mixConc[i] = Math.min(255, this.mixConc[i] + 34);
+              this.hasMixedCells = true;
               this.wake(x, y, 2);
             }
             if ((this.rand() & 15) === 0 && (this.velY[i] !== 0 || this.velX[i] !== 0 || this.mixConc[i] > 80)) {
               this.setCell(nx, ny, MAT.WATER);
               this.mixKind[ni] = 2;
               this.mixConc[ni] = Math.min(255, 130 + (this.rand() & 47));
+              this.hasMixedCells = true;
               this.wake(nx, ny, 2);
             }
             if (this.mixKind[i] === 2 && this.mixConc[i] >= 224) {
@@ -2810,6 +2822,7 @@ export class PixelWorld {
           if ((this.mixKind[i] === 0 || this.mixKind[i] === 2) && (this.rand() & 15) === 0) {
             this.mixKind[i] = 2;
             this.mixConc[i] = Math.min(215, this.mixConc[i] + 12);
+            this.hasMixedCells = true;
             this.wake(x, y, 1);
           }
         } else if (nm === MAT.SLIME) {
@@ -2817,6 +2830,7 @@ export class PixelWorld {
           if ((this.mixKind[i] === 0 || this.mixKind[i] === 3) && (this.rand() & 15) === 0) {
             this.mixKind[i] = 3;
             this.mixConc[i] = Math.min(185, this.mixConc[i] + 16);
+            this.hasMixedCells = true;
             this.wake(x, y, 1);
           }
         } else if (nm === MAT.WATER) {
