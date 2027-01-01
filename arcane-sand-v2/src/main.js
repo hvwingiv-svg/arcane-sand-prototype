@@ -53,10 +53,23 @@ async function boot() {
   const btnCloseWand = document.getElementById('btn-close-wand');
   const btnAI = document.getElementById('btn-ai');
   const btnTouch = document.getElementById('btn-touch');
+  const btnTune = document.getElementById('btn-tune');
+  const btnCloseTune = document.getElementById('btn-close-tune');
+  const btnTuneReset = document.getElementById('btn-tune-reset');
+  const tuneDrawer = document.getElementById('tune-drawer');
+  const btnLights = document.getElementById('btn-lights');
   const btnThermal = document.getElementById('btn-thermal');
   const btnChunks = document.getElementById('btn-chunks');
   const btnPause = document.getElementById('btn-pause');
   const btnReset = document.getElementById('btn-reset');
+  const tuneGravity = document.getElementById('tune-gravity');
+  const tuneViscosity = document.getElementById('tune-viscosity');
+  const tuneDispersion = document.getElementById('tune-dispersion');
+  const tuneReaction = document.getElementById('tune-reaction');
+  const valGravity = document.getElementById('val-gravity');
+  const valViscosity = document.getElementById('val-viscosity');
+  const valDispersion = document.getElementById('val-dispersion');
+  const valReaction = document.getElementById('val-reaction');
   const flowInput = document.getElementById('flow-json-input');
   const wandDrawer = document.getElementById('wand-drawer');
   const wandSlotRow = document.getElementById('wand-slot-row');
@@ -393,6 +406,13 @@ async function boot() {
     aiWizard.respawn(345, 198);
     aiWizard.facing = -1;
   });
+  if (btnLights) {
+    btnLights.addEventListener('click', () => {
+      renderer.showLighting = !renderer.showLighting;
+      btnLights.dataset.active = String(renderer.showLighting);
+      btnLights.setAttribute('aria-pressed', String(renderer.showLighting));
+    });
+  }
   btnThermal.addEventListener('click', () => {
     renderer.showThermal = !renderer.showThermal;
     btnThermal.dataset.active = String(renderer.showThermal);
@@ -402,6 +422,51 @@ async function boot() {
     btnChunks.dataset.active = String(renderer.showChunks);
   });
 
+  function setTuneOpen(open) {
+    if (!tuneDrawer || !btnTune) return;
+    tuneDrawer.dataset.open = String(open);
+    btnTune.dataset.active = String(open);
+    btnTune.setAttribute('aria-expanded', String(open));
+    if (open && wandDrawer) {
+      wandDrawer.dataset.open = 'false';
+      btnWandDrawer.dataset.active = 'false';
+      btnWandDrawer.setAttribute('aria-expanded', 'false');
+    }
+  }
+  function syncTuningFromUI() {
+    const g = Number(tuneGravity?.value) || 1;
+    const v = Number(tuneViscosity?.value) || 1;
+    const d = Number(tuneDispersion?.value) || 1;
+    const r = Number(tuneReaction?.value) || 1;
+    world.tuning.gravity = g;
+    world.tuning.viscosity = v;
+    world.tuning.dispersion = d;
+    world.tuning.reactionRate = r;
+    if (valGravity) valGravity.textContent = `${g.toFixed(2)}×`;
+    if (valViscosity) valViscosity.textContent = `${v.toFixed(2)}×`;
+    if (valDispersion) valDispersion.textContent = `${d.toFixed(2)}×`;
+    if (valReaction) valReaction.textContent = `${r.toFixed(2)}×`;
+  }
+  if (btnTune) btnTune.addEventListener('click', () => setTuneOpen(tuneDrawer.dataset.open !== 'true'));
+  if (btnCloseTune) btnCloseTune.addEventListener('click', () => setTuneOpen(false));
+  for (const el of [tuneGravity, tuneViscosity, tuneDispersion, tuneReaction]) {
+    if (el) el.addEventListener('input', syncTuningFromUI);
+  }
+  if (btnTuneReset) {
+    btnTuneReset.addEventListener('click', () => {
+      if (tuneGravity) tuneGravity.value = '1.0';
+      if (tuneViscosity) tuneViscosity.value = '1.0';
+      if (tuneDispersion) tuneDispersion.value = '1.0';
+      if (tuneReaction) tuneReaction.value = '1.0';
+      syncTuningFromUI();
+    });
+  }
+  if (btnWandDrawer) {
+    btnWandDrawer.addEventListener('click', () => {
+      if (wandDrawer.dataset.open === 'true' && tuneDrawer) setTuneOpen(false);
+    });
+  }
+
   flowInput.addEventListener('change', (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -410,8 +475,11 @@ async function boot() {
       try {
         const doc = JSON.parse(String(reader.result));
         registry = buildRegistry(doc);
+        const keepLighting = renderer.showLighting;
         world = new SandWorld(SIM_W, SIM_H, registry);
+        syncTuningFromUI();
         renderer = new PaletteRenderer(canvas, world, palette);
+        renderer.showLighting = keepLighting;
         wizard = new Wizard(world, 200, 174, { facing: 1 });
         wand = new SpellStackWand(world, 5);
         aiWizard = new Wizard(world, 345, 198, { facing: -1, isAI: true });

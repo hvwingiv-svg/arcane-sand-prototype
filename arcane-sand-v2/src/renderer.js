@@ -21,6 +21,25 @@ export class PaletteRenderer {
     this.palette = palette;
     this.showThermal = false;
     this.showChunks = false;
+    this.showLighting = true;
+
+    // Temporal pan-stable tile lighting (LIGHT_TILE = 8)
+    this.lightTile = 8;
+    this.lightW = Math.ceil(world.width / this.lightTile);
+    this.lightH = Math.ceil(world.height / this.lightTile);
+    const lSize = this.lightW * this.lightH;
+    this.lightRawR = new Float32Array(lSize);
+    this.lightRawG = new Float32Array(lSize);
+    this.lightRawB = new Float32Array(lSize);
+    this.lightTmpR = new Float32Array(lSize);
+    this.lightTmpG = new Float32Array(lSize);
+    this.lightTmpB = new Float32Array(lSize);
+    this.lightR = new Float32Array(lSize);
+    this.lightG = new Float32Array(lSize);
+    this.lightB = new Float32Array(lSize);
+    this.lightR.fill(0.8);
+    this.lightG.fill(0.82);
+    this.lightB.fill(0.86);
 
     this.bufCanvas = document.createElement('canvas');
     this.bufCanvas.width = world.width;
@@ -78,6 +97,110 @@ export class PaletteRenderer {
         this.surfG[id] = sg;
         this.surfB[id] = sb;
         this.hasSurf[id] = 1;
+      }
+    }
+  }
+
+  _updateLightmap(wandList) {
+    const w = this.world;
+    const W = w.width;
+    const H = w.height;
+    const lw = this.lightW;
+    const lh = this.lightH;
+    const rawR = this.lightRawR;
+    const rawG = this.lightRawG;
+    const rawB = this.lightRawB;
+    const tmpR = this.lightTmpR;
+    const tmpG = this.lightTmpG;
+    const tmpB = this.lightTmpB;
+    const outR = this.lightR;
+    const outG = this.lightG;
+    const outB = this.lightB;
+    const temp = w.temp;
+    const mat = w.mat;
+    const hotT = this.hotThresh;
+    const fireId = w.registry.slugToId.fire ?? -1;
+
+    // 1. Base ambient cavern light (high readability, slight cool dim so warm emissives pop)
+    rawR.fill(0.76);
+    rawG.fill(0.79);
+    rawB.fill(0.84);
+
+    // 2. Gather emissive warmth from hot cells (> hotThresholdC) sampled at stride 2
+    for (let y = 0; y < H; y += 2) {
+      const tyRow = (y >> 3) * lw;
+      const row = y * W;
+      for (let x = 0; x < W; x += 2) {
+        const i = row + x;
+        const t = temp[i];
+        const m = mat[i];
+        if (t > hotT || m === fireId) {
+          const li = tyRow + (x >> 3);
+          const boost = m === fireId ? 0.38 : Math.min(0.45, (t - hotT) / 900);
+          rawR[li] = Math.min(1.65, rawR[li] + boost * 1.15);
+          rawG[li] = Math.min(1.45, rawG[li] + boost * 0.72);
+          rawB[li] = Math.min(1.2, rawB[li] + boost * 0.25);
+        }
+      }
+    }
+
+    // Also include in-flight fire spell droplets
+    for (let wi = 0; wi < wandList.length; wi++) {
+      const sys = wandList[wi];
+      if (!sys || !sys.particles) continue;
+      for (let k = 0; k < sys.particles.length; k++) {
+        const p = sys.particles[k];
+        if (p.matId !== fireId) continue;
+        const tx = p.x >> 3;
+        const ty = p.y >> 3;
+        if (tx < 0 || tx >= lw || ty < 0 || ty >= lh) continue;
+        const li = ty * lw + tx;
+        rawR[li] = Math.min(1.65, rawR[li] + 0.35);
+        rawG[li] = Math.min(1.45, rawG[li] + 0.22);
+        rawB[li] = Math.min(1.2, rawB[li] + 0.08);
+      }
+    }
+
+    // 3. Separable 5-tap horizontal + vertical blur for soft warm falloff
+    for (let y = 0; y < lh; y++) {
+      const row = y * lw;
+      for (let x = 0; x < lw; x++) {
+        let sr = 0, sg = 0, sb = 0, wt = 0;
+        for (let dx = -2; dx <= 2; dx++) {
+          const nx = x + dx;
+          if (nx < 0 || nx >= lw) continue;
+          const k = dx === 0 ? 3 : (Math.abs(dx) === 1 ? 2 : 1);
+          const ni = row + nx;
+          sr += rawR[ni] * k;
+          sg += rawG[ni] * k;
+          sb += rawB[ni] * k;
+          wt += k;
+        }
+        tmpR[row + x] = sr / wt;
+        tmpG[row + x] = sg / wt;
+        tmpB[row + x] = sb / wt;
+      }
+    }
+
+    for (let y = 0; y < lh; y++) {
+      const row = y * lw;
+      for (let x = 0; x < lw; x++) {
+        let sr = 0, sg = 0, sb = 0, wt = 0;
+        for (let dy = -2; dy <= 2; dy++) {
+          const ny = y + dy;
+          if (ny < 0 || ny >= lh) continue;
+          const k = dy === 0 ? 3 : (Math.abs(dy) === 1 ? 2 : 1);
+          const ni = ny * lw + x;
+          sr += tmpR[ni] * k;
+          sg += tmpG[ni] * k;
+          sb += tmpB[ni] * k;
+          wt += k;
+        }
+        const i = row + x;
+        // Temporal smoothing (pan-stable, zero flicker strobe)
+        outR[i] += (sr / wt - outR[i]) * 0.28;
+        outG[i] += (sg / wt - outG[i]) * 0.28;
+        outB[i] += (sb / wt - outB[i]) * 0.28;
       }
     }
   }
@@ -184,6 +307,27 @@ export class PaletteRenderer {
           const g = this.hasSurf[m] ? this.surfG[m] : (this.hasCore[m] ? this.coreG[m] : this.baseG[m]);
           const b = this.hasSurf[m] ? this.surfB[m] : (this.hasCore[m] ? this.coreB[m] : this.baseB[m]);
           out[py * W + px] = (0xff000000 | (b << 16) | (g << 8) | r) >>> 0;
+        }
+      }
+
+      if (this.showLighting) {
+        this._updateLightmap(wandList);
+        const lw = this.lightW;
+        const lr = this.lightR;
+        const lg = this.lightG;
+        const lb = this.lightB;
+        for (let y = 0; y < H; y++) {
+          const tyRow = (y >> 3) * lw;
+          const row = y * W;
+          for (let x = 0; x < W; x++) {
+            const li = tyRow + (x >> 3);
+            const i = row + x;
+            const px = out[i];
+            const r = Math.min(255, ((px & 255) * lr[li]) | 0);
+            const g = Math.min(255, (((px >> 8) & 255) * lg[li]) | 0);
+            const b = Math.min(255, (((px >> 16) & 255) * lb[li]) | 0);
+            out[i] = (0xff000000 | (b << 16) | (g << 8) | r) >>> 0;
+          }
         }
       }
     }
