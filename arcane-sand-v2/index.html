@@ -185,6 +185,54 @@
       border-top: 1px solid rgba(255, 255, 255, 0.12);
     }
 
+    /* Smooth Animated Live Physics Tuning Drawer (Phase 6) */
+    #tune-drawer {
+      position: fixed;
+      left: 50%;
+      bottom: max(8px, env(safe-area-inset-bottom, 0px));
+      width: min(390px, calc(100dvw - 14px));
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(12, 17, 26, 0.96);
+      border: 1px solid rgba(224, 169, 68, 0.45);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72);
+      backdrop-filter: blur(10px);
+      z-index: 25;
+      transform: translate(-50%, 16px);
+      opacity: 0;
+      pointer-events: none;
+      transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
+    }
+    #tune-drawer[data-open="true"] {
+      transform: translate(-50%, 0);
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .tune-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      margin-bottom: 8px;
+    }
+    .tune-row {
+      display: grid;
+      grid-template-columns: 74px 1fr 40px;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      color: #d6e0ee;
+    }
+    .tune-row input[type="range"] {
+      width: 100%;
+      accent-color: #e0a944;
+    }
+    .tune-val {
+      text-align: right;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10.5px;
+      color: #e0a944;
+    }
+
     /* Translucent Dual Touch Joysticks (Left: Move/Jump, Right: Aim/Auto-Fire) */
     #touch-deck {
       position: fixed;
@@ -270,8 +318,10 @@
     <div class="group">
       <button id="btn-mode-cast" type="button" class="btn" data-active="false" aria-pressed="false">Cast</button>
       <button id="btn-wand-drawer" type="button" class="btn" data-active="false" aria-expanded="false">Wand</button>
+      <button id="btn-tune" type="button" class="btn" data-active="false" aria-expanded="false">Tune</button>
       <button id="btn-ai" type="button" class="btn" data-active="true" aria-pressed="true">AI: ON</button>
       <button id="btn-touch" type="button" class="btn" data-active="false" aria-pressed="false">Touch</button>
+      <button id="btn-lights" type="button" class="btn" data-active="true" aria-pressed="true">Lights</button>
       <button id="btn-thermal" type="button" class="btn" data-active="false">Heat</button>
       <button id="btn-chunks" type="button" class="btn" data-active="false">Chunks</button>
       <button id="btn-pause" type="button" class="btn" data-active="false">Pause</button>
@@ -311,6 +361,42 @@
     <div id="spell-palette" class="spell-palette"></div>
   </section>
 
-  <script type="module" src="./src/main.js?v=4"></script>
+  <!-- Smooth Animated Live Physics Tuning Drawer (Phase 6) -->
+  <section id="tune-drawer" data-open="false" aria-label="Live Physics Tuning">
+    <div class="drawer-head">
+      <div>
+        <div>Live Physics Tuning</div>
+        <div class="drawer-sub">Adjust simulation parameters in real time.</div>
+      </div>
+      <div style="display:flex;gap:4px;">
+        <button id="btn-tune-reset" type="button" class="btn">Defaults</button>
+        <button id="btn-close-tune" type="button" class="btn">✕</button>
+      </div>
+    </div>
+    <div class="tune-grid">
+      <label class="tune-row">
+        <span>Gravity</span>
+        <input id="tune-gravity" type="range" min="0.2" max="2.0" step="0.05" value="1.0" />
+        <span id="val-gravity" class="tune-val">1.00×</span>
+      </label>
+      <label class="tune-row">
+        <span>Viscosity</span>
+        <input id="tune-viscosity" type="range" min="0.1" max="3.0" step="0.05" value="1.0" />
+        <span id="val-viscosity" class="tune-val">1.00×</span>
+      </label>
+      <label class="tune-row">
+        <span>Spread</span>
+        <input id="tune-dispersion" type="range" min="0.25" max="2.5" step="0.05" value="1.0" />
+        <span id="val-dispersion" class="tune-val">1.00×</span>
+      </label>
+      <label class="tune-row">
+        <span>Reactions</span>
+        <input id="tune-reaction" type="range" min="0.1" max="3.0" step="0.05" value="1.0" />
+        <span id="val-reaction" class="tune-val">1.00×</span>
+      </label>
+    </div>
+  </section>
+
+  <script type="module" src="./src/main.js?v=5"></script>
 </body>
 </html>

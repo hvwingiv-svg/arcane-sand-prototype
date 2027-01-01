@@ -38,6 +38,14 @@ export class SandWorld {
     this.activeChunkCount = 0;
     this.rngState = 0x9e3779b9;
 
+    // Live simulation tuning multipliers (1.0 = exact default physics)
+    this.tuning = {
+      gravity: 1.0,      // 0.2 .. 2.5
+      viscosity: 1.0,    // 0.1 .. 3.0
+      dispersion: 1.0,   // 0.25 .. 2.5
+      reactionRate: 1.0, // 0.1 .. 3.0
+    };
+
     this.clear();
   }
 
@@ -162,8 +170,11 @@ export class SandWorld {
 
       for (let r = 0; r < rules.length; r++) {
         const rule = rules[r];
-        if ((this.tick % rule.tickRate) !== 0) continue;
-        if (rule.probability < 100 && (this.rand() % 100) >= rule.probability) continue;
+        const rateMul = this.tuning.reactionRate;
+        const effTick = Math.max(1, Math.round(rule.tickRate / Math.max(0.1, rateMul)));
+        if ((this.tick % effTick) !== 0) continue;
+        const effProb = Math.max(0, Math.min(100, rule.probability * Math.min(2.0, rateMul)));
+        if (effProb < 100 && (this.rand() % 100) >= effProb) continue;
 
         const outId = rule.products[0];
         if (rule.consumeTarget === 'transform' && outId !== undefined) {
@@ -193,12 +204,15 @@ export class SandWorld {
     const curT = this.temp[i];
     const rules = this.registry.tempRules[m];
     if (rules && rules.length > 0) {
+      const rateMul = this.tuning.reactionRate;
       for (let r = 0; r < rules.length; r++) {
         const rule = rules[r];
-        if ((this.tick % rule.tickRate) !== 0) continue;
+        const effTick = Math.max(1, Math.round(rule.tickRate / Math.max(0.1, rateMul)));
+        if ((this.tick % effTick) !== 0) continue;
         if (rule.minTemp !== null && curT < rule.minTemp) continue;
         if (rule.maxTemp !== null && curT > rule.maxTemp) continue;
-        if (rule.probability < 100 && (this.rand() % 100) >= rule.probability) continue;
+        const effProb = Math.max(0, Math.min(100, rule.probability * Math.min(2.0, rateMul)));
+        if (effProb < 100 && (this.rand() % 100) >= effProb) continue;
 
         const outId = rule.products[0];
         if (outId !== undefined) {
@@ -258,7 +272,12 @@ export class SandWorld {
     const myDens = reg.density[m];
     const dir = (this.rand() & 1) === 0 ? 1 : -1;
 
+    const grav = this.tuning.gravity;
     if (st === STATE.POWDER) {
+      if (grav < 0.99 && (this.rand() % 100) >= Math.round(grav * 100)) {
+        this.wake(x, y);
+        return;
+      }
       if (y + 1 < H) {
         const below = i + W;
         const bm = this.mat[below];
@@ -280,7 +299,10 @@ export class SandWorld {
     }
 
     if (st === STATE.LIQUID) {
-      if (y + 1 < H) {
+      const viscMul = Math.max(0.1, this.tuning.viscosity);
+      const dispMul = Math.max(0.25, this.tuning.dispersion);
+      const allowFall = grav >= 0.99 || (this.rand() % 100) < Math.round(grav * 100);
+      if (allowFall && y + 1 < H) {
         const below = i + W;
         const bm = this.mat[below];
         if (bm === 0 || (reg.state[bm] === STATE.LIQUID && myDens > reg.density[bm])) {
@@ -303,9 +325,19 @@ export class SandWorld {
             return;
           }
         }
+      } else if (!allowFall) {
+        this.wake(x, y);
       }
-      // Horizontal dispersion
-      const disp = Math.max(1, 6 - Math.floor(reg.viscosity[m] / 18));
+      // Granular viscosity & horizontal dispersion
+      if (viscMul > 1.05) {
+        const flowChance = Math.max(12, Math.round(100 / Math.pow(viscMul, 1.35)));
+        if ((this.rand() % 100) >= flowChance) {
+          this.wake(x, y);
+          return;
+        }
+      }
+      const baseDisp = Math.max(1, 6 - Math.floor((reg.viscosity[m] * viscMul) / 18));
+      const disp = Math.max(1, Math.min(14, Math.round(baseDisp * dispMul)));
       for (let side = 0; side < 2; side++) {
         const d = side === 0 ? dir : -dir;
         for (let s = 1; s <= disp; s++) {
