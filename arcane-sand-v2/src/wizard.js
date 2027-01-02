@@ -31,6 +31,7 @@ export class Wizard {
     this.respawnTimer = 0;
     this.hitFlash = 0;
     this.isAI = Boolean(opts.isAI);
+    this.infiniteFly = Boolean(opts.infiniteFly);
     this.lastAttacker = null;
     this.lastAttackerTimer = 0;
     this.onKill = opts.onKill || null;
@@ -132,21 +133,29 @@ export class Wizard {
       this.facing = Math.cos(this.aimAngle) >= 0 ? 1 : -1;
     }
 
-    // Jump & short levitation burst
-    if (input.jump) {
-      if (this.grounded) {
-        this.vy = -this.jumpSpeed;
-        this.grounded = false;
-      } else if (this.levitation > 0) {
-        this.vy = Math.max(-105, this.vy - 520 * dt);
-        this.levitation = Math.max(0, this.levitation - 65 * dt);
+    // Jump, levitation, or infinite flight mode (hover indefinitely without falling)
+    if (this.infiniteFly) {
+      this.levitation = this.maxLevitation;
+      const moveY = (input.jump ? -1 : 0) + Math.max(0, Math.min(1, input.moveY || 0));
+      const targetVy = moveY * this.moveSpeed;
+      this.vy += (targetVy - this.vy) * Math.min(1, dt * 12);
+      this.grounded = false;
+    } else {
+      if (input.jump) {
+        if (this.grounded) {
+          this.vy = -this.jumpSpeed;
+          this.grounded = false;
+        } else if (this.levitation > 0) {
+          this.vy = Math.max(-105, this.vy - 520 * dt);
+          this.levitation = Math.max(0, this.levitation - 65 * dt);
+        }
+      } else if (this.grounded) {
+        this.levitation = Math.min(this.maxLevitation, this.levitation + 85 * dt);
       }
-    } else if (this.grounded) {
-      this.levitation = Math.min(this.maxLevitation, this.levitation + 85 * dt);
-    }
 
-    // Gravity
-    this.vy = Math.min(240, this.vy + this.gravity * dt);
+      // Gravity
+      this.vy = Math.min(240, this.vy + this.gravity * dt);
+    }
 
     // Horizontal move with 1–2px step-up over Sand slopes
     const nextX = this.x + this.vx * dt;
