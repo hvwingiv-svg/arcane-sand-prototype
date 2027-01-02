@@ -11,6 +11,9 @@
     "coldThresholdC": -45,
     "coldFrostColor": "#a8e6ff"
   },
+  "mixTints": {
+    "acidWater": "#53d68b"
+  },
   "elements": {
     "air": { "color": "#0b0f16", "variance": 0, "opacity": 0 },
     "stone": { "color": "#4f5968", "variance": 0.08, "opacity": 1.0 },
@@ -19,6 +22,9 @@
     "water": { "color": "#2e9bf0", "variance": 0.05, "opacity": 0.88, "surfaceHighlight": "#7fd0ff" },
     "oil": { "color": "#3d2a1d", "variance": 0.06, "opacity": 0.94, "surfaceHighlight": "#73543b" },
     "fire": { "color": "#ff7a18", "coreColor": "#ffe082", "variance": 0.18, "opacity": 0.96 },
-    "steam": { "color": "#d2e3f3", "variance": 0.07, "opacity": 0.56 }
+    "steam": { "color": "#d2e3f3", "variance": 0.07, "opacity": 0.56 },
+    "acid": { "color": "#4ade80", "coreColor": "#b8ff6b", "variance": 0.12, "opacity": 0.92, "surfaceHighlight": "#9dff75" },
+    "smoke": { "color": "#4b5563", "variance": 0.11, "opacity": 0.62 },
+    "electricity": { "color": "#fde047", "coreColor": "#ffffff", "variance": 0.18, "opacity": 0.98 }
   }
 }

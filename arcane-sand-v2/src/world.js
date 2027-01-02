@@ -28,7 +28,10 @@ export class SandWorld {
     this.temp = new Int16Array(this.size);
     this.life = new Uint16Array(this.size);
     this.cvar = new Int8Array(this.size);
+    this.charge = new Uint8Array(this.size);
+    this.mixAcid = new Uint8Array(this.size);
     this.stamp = new Uint32Array(this.size);
+    this.arcs = [];
 
     // Dirty-chunk double buffers
     this.curActive = new Uint8Array(this.chunkCount);
@@ -67,7 +70,10 @@ export class SandWorld {
     this.temp.fill(AMBIENT_TEMP);
     this.life.fill(0);
     this.cvar.fill(0);
+    this.charge.fill(0);
+    this.mixAcid.fill(0);
     this.stamp.fill(0);
+    this.arcs.length = 0;
     this.curActive.fill(0);
     this.nextActive.fill(0);
     this.tick = 0;
@@ -102,7 +108,60 @@ export class SandWorld {
     const maxLife = this.registry.lifespan[matId];
     this.life[i] = maxLife > 0 ? Math.max(1, maxLife - (this.rand() % Math.max(1, maxLife >> 2))) : 0;
     this.cvar[i] = (this.rand() & 31) - 16;
+    const elecId = this.registry.slugToId.electricity;
+    this.charge[i] = matId === elecId ? 240 : 0;
+    this.mixAcid[i] = 0;
     this.wake(x, y);
+  }
+
+  emitArc(x0, y0, x1, y1, life = 0.14) {
+    if (this.arcs.length > 64) this.arcs.shift();
+    this.arcs.push({ x0, y0, x1, y1, life, maxLife: life });
+  }
+
+  findNearbyConductor(cx, cy, radius = 14) {
+    const r = Math.min(18, Math.max(2, radius | 0));
+    const r2 = r * r;
+    const reg = this.registry;
+    let best = null;
+    let bestD2 = r2 + 1;
+    for (let dy = -r; dy <= r; dy += 2) {
+      const ny = cy + dy;
+      if (ny < 0 || ny >= this.height) continue;
+      const row = ny * this.width;
+      for (let dx = -r; dx <= r; dx += 2) {
+        const d2 = dx * dx + dy * dy;
+        if (d2 < 9 || d2 > r2 || d2 >= bestD2) continue;
+        const nx = cx + dx;
+        if (nx < 0 || nx >= this.width) continue;
+        const m = this.mat[row + nx];
+        if (m === 0) continue;
+        if (reg.conductivity[m] >= 40 && this.charge[row + nx] < 60) {
+          bestD2 = d2;
+          best = { x: nx, y: ny };
+        }
+      }
+    }
+    return best;
+  }
+
+  electrify(cx, cy, power = 220, radius = 1) {
+    const reg = this.registry;
+    for (let dy = -radius; dy <= radius; dy++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        const nx = cx + dx;
+        const ny = cy + dy;
+        if (!this.inBounds(nx, ny)) continue;
+        const i = ny * this.width + nx;
+        const m = this.mat[i];
+        if (m !== 0 && reg.conductivity[m] >= 35) {
+          if (power > this.charge[i]) {
+            this.charge[i] = Math.min(255, power | 0);
+            this.wake(nx, ny);
+          }
+        }
+      }
+    }
   }
 
   getCell(x, y) {
@@ -135,26 +194,39 @@ export class SandWorld {
     const t1 = this.temp[i1];
     const l1 = this.life[i1];
     const v1 = this.cvar[i1];
+    const q1 = this.charge[i1];
+    const a1 = this.mixAcid[i1];
 
     this.mat[i1] = this.mat[i2];
     this.temp[i1] = this.temp[i2];
     this.life[i1] = this.life[i2];
     this.cvar[i1] = this.cvar[i2];
+    this.charge[i1] = this.charge[i2];
+    this.mixAcid[i1] = this.mixAcid[i2];
     this.stamp[i1] = curStamp;
 
     this.mat[i2] = m1;
     this.temp[i2] = t1;
     this.life[i2] = l1;
     this.cvar[i2] = v1;
+    this.charge[i2] = q1;
+    this.mixAcid[i2] = a1;
     this.stamp[i2] = curStamp;
 
     this.wake(x1, y1);
     this.wake(x2, y2);
   }
 
+  _isOuterWall(x, y) {
+    return x < 6 || x >= this.width - 6 || y >= this.height - 6;
+  }
+
   _applyContactReactions(x, y, i, m) {
-    const contactRules = this.registry.contactRules;
-    if (contactRules.size === 0) return false;
+    const reg = this.registry;
+    const acidId = reg.slugToId.acid;
+    const waterId = reg.slugToId.water;
+    const stoneId = reg.slugToId.stone;
+    const contactRules = reg.contactRules;
 
     const dirs = [[0, -1], [0, 1], [-1, 0], [1, 0]];
     for (let d = 0; d < 4; d++) {
@@ -163,13 +235,37 @@ export class SandWorld {
       if (!this.inBounds(nx, ny)) continue;
       const ni = ny * this.width + nx;
       const nm = this.mat[ni];
-      if (nm === m || nm === 0) continue;
+      if (nm === 0) continue;
+
+      // Smooth Acid -> Water visual mixing (Acid contaminates adjacent Water cells & diffuses tint)
+      if (acidId !== undefined && waterId !== undefined) {
+        if (m === acidId && nm === waterId) {
+          this.mixAcid[ni] = Math.min(255, this.mixAcid[ni] + 18);
+          this.wake(nx, ny);
+          if ((this.rand() & 7) === 0) {
+            this.setCell(x, y, waterId, this.temp[i]);
+            this.mixAcid[i] = Math.max(this.mixAcid[i], 190);
+            return true;
+          }
+        } else if (m === waterId && nm === waterId && this.mixAcid[i] > this.mixAcid[ni] + 6) {
+          const delta = Math.max(2, (this.mixAcid[i] - this.mixAcid[ni]) >> 2);
+          this.mixAcid[i] -= delta;
+          this.mixAcid[ni] += delta;
+          this.wake(nx, ny);
+        }
+      }
+
+      if (nm === m || contactRules.size === 0) continue;
 
       const rules = contactRules.get(`${m}:${nm}`);
       if (!rules) continue;
 
       for (let r = 0; r < rules.length; r++) {
         const rule = rules[r];
+        // Never allow Acid to dissolve outer Stone arena boundary walls
+        if (m === acidId && nm === stoneId && this._isOuterWall(nx, ny)) continue;
+        if (nm === acidId && m === stoneId && this._isOuterWall(x, y)) continue;
+
         const rateMul = this.tuning.reactionRate;
         const effTick = Math.max(1, Math.round(rule.tickRate / Math.max(0.1, rateMul)));
         if ((this.tick % effTick) !== 0) continue;
@@ -248,7 +344,7 @@ export class SandWorld {
     const reg = this.registry;
     const st = reg.state[m];
 
-    // 1. Timed decay (e.g. Fire expires to Air)
+    // 1. Timed decay (e.g. Fire -> Smoke, Smoke -> Air, Electricity -> Air)
     const decayRule = reg.decayRules[m];
     if (decayRule && this.life[i] > 0) {
       this.life[i]--;
@@ -259,7 +355,43 @@ export class SandWorld {
       }
     }
 
-    // 2. Contact reactions (e.g. Water + Fire -> Steam)
+    // 1b. Electrical charge propagation & tight ~14px arc jumping
+    const elecId = reg.slugToId.electricity;
+    if (this.charge[i] > 0) {
+      const q = this.charge[i];
+      if (m === elecId || reg.conductivity[m] >= 35) {
+        if (q > 24) {
+          const drop = m === elecId ? 14 : 26;
+          const nextQ = q - drop;
+          const dirs = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+          for (let d = 0; d < 4; d++) {
+            const nx = x + dirs[d][0];
+            const ny = y + dirs[d][1];
+            if (!this.inBounds(nx, ny)) continue;
+            const ni = ny * this.width + nx;
+            const nm = this.mat[ni];
+            if (nm !== 0 && reg.conductivity[nm] >= 35 && nextQ > this.charge[ni]) {
+              this.charge[ni] = nextQ;
+              this.wake(nx, ny);
+            }
+          }
+          // Tight ~14px jump from live Electricity into nearby conductive liquid/gas
+          if (m === elecId && (this.rand() & 7) === 0) {
+            const near = this.findNearbyConductor(x, y, 14);
+            if (near) {
+              this.emitArc(x, y, near.x, near.y, 0.14);
+              this.electrify(near.x, near.y, Math.min(220, q), 1);
+            }
+          }
+        }
+        this.charge[i] = Math.max(0, q - (m === elecId ? 18 : 24));
+        if (this.charge[i] > 0) this.wake(x, y);
+      } else {
+        this.charge[i] = 0;
+      }
+    }
+
+    // 2. Contact reactions (e.g. Water + Fire -> Steam, Acid + Wood -> Smoke)
     if (this._applyContactReactions(x, y, i, m)) return;
 
     // 3. Temperature diffusion & phase changes (boil / condense)
@@ -360,6 +492,43 @@ export class SandWorld {
     }
 
     if (st === STATE.GAS) {
+      const smokeId = reg.slugToId.smoke;
+      if (m === smokeId) {
+        // Swirling, billowing curl drift — lingers noticeably longer than rising Steam
+        const swirl = Math.sin(this.tick * 0.08 + y * 0.14 + x * 0.07) >= 0 ? 1 : -1;
+        const driftX = (this.rand() & 3) === 0 ? -swirl : swirl;
+        const nx = x + driftX;
+        if (nx >= 0 && nx < W && this.mat[y * W + nx] === 0 && (this.rand() & 1) === 0) {
+          this._swap(i, y * W + nx, x, y, nx, y, curStamp);
+          return;
+        }
+        if (y > 0 && (this.rand() & 3) === 0) {
+          const above = i - W;
+          if (this.mat[above] === 0) {
+            this._swap(i, above, x, y, x, y - 1, curStamp);
+            return;
+          }
+        }
+        if (y > 0 && nx >= 0 && nx < W && this.mat[(y - 1) * W + nx] === 0 && (this.rand() & 2) === 0) {
+          this._swap(i, (y - 1) * W + nx, x, y, nx, y - 1, curStamp);
+          return;
+        }
+        this.wake(x, y);
+        return;
+      }
+
+      if (m === elecId) {
+        // Electricity jitters erratically in air rather than rising smoothly
+        const jx = x + ((this.rand() % 3) - 1);
+        const jy = y + ((this.rand() % 3) - 1);
+        if (this.inBounds(jx, jy) && this.mat[jy * W + jx] === 0) {
+          this._swap(i, jy * W + jx, x, y, jx, jy, curStamp);
+        } else {
+          this.wake(x, y);
+        }
+        return;
+      }
+
       if (y > 0) {
         const above = i - W;
         if (this.mat[above] === 0 && (this.rand() & 3) !== 0) {
@@ -384,9 +553,15 @@ export class SandWorld {
     }
   }
 
-  step() {
+  step(dt = 1 / 60) {
     this.tick++;
     const curStamp = this.tick;
+
+    // Decay transient lightning arcs
+    for (let a = this.arcs.length - 1; a >= 0; a--) {
+      this.arcs[a].life -= dt;
+      if (this.arcs[a].life <= 0) this.arcs.splice(a, 1);
+    }
 
     // Swap active chunk buffers
     const prev = this.curActive;

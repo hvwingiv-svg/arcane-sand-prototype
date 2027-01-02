@@ -14,9 +14,9 @@ for (const el of elementsDoc.elements) {
   assert.ok(paletteDoc.elements[el.slug], `palette.json must define styling for "${el.slug}"`);
 }
 const reg = buildRegistry(elementsDoc);
-assert.equal(reg.count, 8, 'Phase 1 roster must have exactly 8 materials (sandfall_phase1_graph.json)');
+assert.equal(reg.count, 11, 'Phase 7 roster must have 11 pure materials');
 const { stone, wood, sand, water, oil, fire, steam } = reg.slugToId;
-console.log('PASS: Schema separation (8 core materials, zero color fields in elements.json)');
+console.log('PASS: Schema separation (11 core materials, zero color fields in elements.json)');
 
 // 2. Sand falls & piles cleanly on Stone
 {
