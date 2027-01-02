@@ -1,9 +1,9 @@
-import { buildRegistry } from './registry.js';
-import { SandWorld } from './world.js';
-import { PaletteRenderer } from './renderer.js';
-import { Wizard } from './wizard.js';
-import { SpellStackWand, SPELL_CARDS, SPELL_LIST } from './wands.js';
-import { WizardAI } from './ai.js';
+import { buildRegistry } from './registry.js?v=7';
+import { SandWorld } from './world.js?v=7';
+import { PaletteRenderer } from './renderer.js?v=7';
+import { Wizard } from './wizard.js?v=7';
+import { SpellStackWand, SPELL_CARDS, SPELL_LIST } from './wands.js?v=7';
+import { WizardAI } from './ai.js?v=7';
 
 const SIM_W = 480;
 const SIM_H = 270;
@@ -90,8 +90,8 @@ async function boot() {
   const boardEl = document.getElementById('board-name');
 
   const [elementsDoc, paletteDoc] = await Promise.all([
-    fetch('./data/elements.json').then((r) => r.json()),
-    fetch('./data/palette.json').then((r) => r.json()),
+    fetch('./data/elements.json?v=7', { cache: 'no-store' }).then((r) => r.json()),
+    fetch('./data/palette.json?v=7', { cache: 'no-store' }).then((r) => r.json()),
   ]);
 
   let p1Score = 0;

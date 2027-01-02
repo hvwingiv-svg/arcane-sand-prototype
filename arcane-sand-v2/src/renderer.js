@@ -213,7 +213,7 @@ export class PaletteRenderer {
         const i = row + x;
         const t = temp[i];
         const m = mat[i];
-        const q = charge[i];
+        const q = charge ? charge[i] : 0;
         if (t > hotT || m === fireId) {
           const li = tyRow + (x >> 3);
           const boost = m === fireId ? 0.38 : Math.min(0.45, (t - hotT) / 900);
