@@ -1,9 +1,9 @@
-import { buildRegistry } from './registry.js?v=7';
-import { SandWorld } from './world.js?v=7';
-import { PaletteRenderer } from './renderer.js?v=7';
-import { Wizard } from './wizard.js?v=7';
-import { SpellStackWand, SPELL_CARDS, SPELL_LIST } from './wands.js?v=7';
-import { WizardAI } from './ai.js?v=7';
+import { buildRegistry } from './registry.js?v=8';
+import { SandWorld } from './world.js?v=8';
+import { PaletteRenderer } from './renderer.js?v=8';
+import { Wizard } from './wizard.js?v=8';
+import { SpellStackWand, SPELL_CARDS, SPELL_LIST } from './wands.js?v=8';
+import { WizardAI } from './ai.js?v=8';
 
 const SIM_W = 480;
 const SIM_H = 270;
@@ -58,6 +58,7 @@ async function boot() {
   const btnWandDrawer = document.getElementById('btn-wand-drawer');
   const btnCloseWand = document.getElementById('btn-close-wand');
   const btnAI = document.getElementById('btn-ai');
+  const btnFly = document.getElementById('btn-fly');
   const btnTouch = document.getElementById('btn-touch');
   const btnTune = document.getElementById('btn-tune');
   const btnCloseTune = document.getElementById('btn-close-tune');
@@ -90,8 +91,8 @@ async function boot() {
   const boardEl = document.getElementById('board-name');
 
   const [elementsDoc, paletteDoc] = await Promise.all([
-    fetch('./data/elements.json?v=7', { cache: 'no-store' }).then((r) => r.json()),
-    fetch('./data/palette.json?v=7', { cache: 'no-store' }).then((r) => r.json()),
+    fetch('./data/elements.json?v=8', { cache: 'no-store' }).then((r) => r.json()),
+    fetch('./data/palette.json?v=8', { cache: 'no-store' }).then((r) => r.json()),
   ]);
 
   let p1Score = 0;
@@ -117,6 +118,7 @@ async function boot() {
   let aiWand = new SpellStackWand(world, 5);
   const aiCtrl = new WizardAI();
   let aiEnabled = true;
+  let flyEnabled = false;
 
   seedStarterRoom(world);
 
@@ -130,9 +132,10 @@ async function boot() {
   let lastTs = performance.now();
 
   // Unified InputFrame (desktop + dual touch sticks)
-  const keys = { left: false, right: false, jump: false };
+  const keys = { left: false, right: false, jump: false, down: false };
   const input = {
     moveX: 0,
+    moveY: 0,
     jump: false,
     aimX: 1,
     aimY: 0,
@@ -141,6 +144,7 @@ async function boot() {
     rateScale: 1.0,
   };
   let touchMoveX = 0;
+  let touchMoveY = 0;
   let touchJump = false;
   let touchAimActive = false;
   let touchAimX = 1;
@@ -307,14 +311,16 @@ async function boot() {
     if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.left = true;
     if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.right = true;
     if (e.code === 'KeyW' || e.code === 'ArrowUp' || e.code === 'Space') keys.jump = true;
+    if (e.code === 'KeyS' || e.code === 'ArrowDown') keys.down = true;
   });
   window.addEventListener('keyup', (e) => {
     if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.left = false;
     if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.right = false;
     if (e.code === 'KeyW' || e.code === 'ArrowUp' || e.code === 'Space') keys.jump = false;
+    if (e.code === 'KeyS' || e.code === 'ArrowDown') keys.down = false;
   });
 
-  // Left Touch Stick (Move + Jump/Levitate)
+  // Left Touch Stick (Move + Jump/Levitate/Fly)
   let movePid = null;
   function updateMoveStick(e) {
     const rect = moveStick.getBoundingClientRect();
@@ -325,12 +331,15 @@ async function boot() {
     const clamp = dist > maxR ? maxR / dist : 1;
     moveKnob.style.transform = `translate(${(rawDx * clamp).toFixed(1)}px, ${(rawDy * clamp).toFixed(1)}px)`;
     const nx = (rawDx * clamp) / maxR;
+    const ny = (rawDy * clamp) / maxR;
     touchMoveX = Math.abs(nx) < 0.14 ? 0 : nx;
-    touchJump = rawDy * clamp < -maxR * 0.45;
+    touchJump = ny < -0.45;
+    touchMoveY = ny > 0.35 ? ny : 0;
   }
   function resetMoveStick() {
     movePid = null;
     touchMoveX = 0;
+    touchMoveY = 0;
     touchJump = false;
     moveKnob.style.transform = 'translate(0px, 0px)';
     moveStick.dataset.active = 'false';
@@ -413,6 +422,15 @@ async function boot() {
       if (!aiEnabled) {
         aiWand.particles.length = 0;
       }
+    });
+  }
+  if (btnFly) {
+    btnFly.addEventListener('click', () => {
+      flyEnabled = !flyEnabled;
+      wizard.infiniteFly = flyEnabled;
+      btnFly.dataset.active = String(flyEnabled);
+      btnFly.setAttribute('aria-pressed', String(flyEnabled));
+      btnFly.textContent = flyEnabled ? 'Fly: ON' : 'Fly';
     });
   }
   btnPause.addEventListener('click', () => {
@@ -507,7 +525,7 @@ async function boot() {
         syncTuningFromUI();
         renderer = new PaletteRenderer(canvas, world, palette);
         renderer.showLighting = keepLighting;
-        wizard = new Wizard(world, 200, 174, { facing: 1, onKill: handleWizardKill });
+        wizard = new Wizard(world, 200, 174, { facing: 1, infiniteFly: flyEnabled, onKill: handleWizardKill });
         wand = new SpellStackWand(world, 5);
         aiWizard = new Wizard(world, 345, 198, { facing: -1, isAI: true, onKill: handleWizardKill });
         aiWand = new SpellStackWand(world, 5);
@@ -530,6 +548,7 @@ async function boot() {
 
     // Build unified InputFrame every frame
     input.moveX = Math.max(-1, Math.min(1, (keys.right ? 1 : 0) - (keys.left ? 1 : 0) + touchMoveX));
+    input.moveY = Math.max(0, Math.min(1, (keys.down ? 1 : 0) + touchMoveY));
     input.jump = keys.jump || touchJump;
     if (touchAimActive) {
       input.aimActive = true;
