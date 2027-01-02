@@ -9,10 +9,10 @@ const SIM_W = 480;
 const SIM_H = 270;
 
 function seedStarterRoom(world) {
-  const { stone, wood, sand, water, oil } = world.registry.slugToId;
+  const { stone, wood, sand, water, oil, acid } = world.registry.slugToId;
   world.clear();
 
-  // Floor & walls
+  // Floor & walls (outer boundary protected from Acid corrosion)
   for (let x = 60; x <= 420; x++) {
     for (let y = 228; y <= 240; y++) world.setCell(x, y, stone);
   }
@@ -40,6 +40,12 @@ function seedStarterRoom(world) {
   if (oil !== undefined) {
     for (let y = 201; y <= 205; y++) {
       for (let x = 80; x <= 145; x++) world.setCell(x, y, oil);
+    }
+  }
+  // Small shallow Acid pocket beside Water for instant mixing & corrosion tests
+  if (acid !== undefined) {
+    for (let y = 220; y <= 227; y++) {
+      for (let x = 230; x <= 258; x++) world.setCell(x, y, acid);
     }
   }
 }
@@ -79,6 +85,7 @@ async function boot() {
   const moveKnob = document.getElementById('move-knob');
   const aimStick = document.getElementById('aim-stick');
   const aimKnob = document.getElementById('aim-knob');
+  const scoreEl = document.getElementById('score-pill');
   const statsEl = document.getElementById('stats');
   const boardEl = document.getElementById('board-name');
 
@@ -87,13 +94,26 @@ async function boot() {
     fetch('./data/palette.json').then((r) => r.json()),
   ]);
 
+  let p1Score = 0;
+  let aiScore = 0;
+  let combatTimer = 0;
+  function updateScoreUI() {
+    if (scoreEl) scoreEl.textContent = `P1 ${p1Score} : ${aiScore} AI`;
+  }
+  function handleWizardKill(victim) {
+    if (victim.isAI) p1Score++;
+    else aiScore++;
+    combatTimer = 1.6;
+    updateScoreUI();
+  }
+
   let registry = buildRegistry(elementsDoc);
   let world = new SandWorld(SIM_W, SIM_H, registry);
   let palette = paletteDoc;
   let renderer = new PaletteRenderer(canvas, world, palette);
-  let wizard = new Wizard(world, 200, 174, { facing: 1 });
+  let wizard = new Wizard(world, 200, 174, { facing: 1, onKill: handleWizardKill });
   let wand = new SpellStackWand(world, 5);
-  let aiWizard = new Wizard(world, 345, 198, { facing: -1, isAI: true });
+  let aiWizard = new Wizard(world, 345, 198, { facing: -1, isAI: true, onKill: handleWizardKill });
   let aiWand = new SpellStackWand(world, 5);
   const aiCtrl = new WizardAI();
   let aiEnabled = true;
@@ -247,9 +267,12 @@ async function boot() {
       drawH = r.width / simAspect;
       offY = (r.height - drawH) * 0.5;
     }
+    const cx = ((e.clientX - r.left - offX) / Math.max(1, drawW)) * canvas.width;
+    const cy = ((e.clientY - r.top - offY) / Math.max(1, drawH)) * canvas.height;
+    const wp = renderer.canvasToWorld(cx, cy);
     return {
-      x: Math.floor(((e.clientX - r.left - offX) / Math.max(1, drawW)) * SIM_W),
-      y: Math.floor(((e.clientY - r.top - offY) / Math.max(1, drawH)) * SIM_H),
+      x: Math.floor(wp.x),
+      y: Math.floor(wp.y),
     };
   }
 
@@ -398,8 +421,12 @@ async function boot() {
     btnPause.dataset.active = String(paused);
   });
   btnReset.addEventListener('click', () => {
-    wand.particles.length = 0;
-    aiWand.particles.length = 0;
+    wand.resetEconomy();
+    aiWand.resetEconomy();
+    p1Score = 0;
+    aiScore = 0;
+    combatTimer = 0;
+    updateScoreUI();
     seedStarterRoom(world);
     wizard.respawn(200, 174);
     wizard.facing = 1;
@@ -480,9 +507,9 @@ async function boot() {
         syncTuningFromUI();
         renderer = new PaletteRenderer(canvas, world, palette);
         renderer.showLighting = keepLighting;
-        wizard = new Wizard(world, 200, 174, { facing: 1 });
+        wizard = new Wizard(world, 200, 174, { facing: 1, onKill: handleWizardKill });
         wand = new SpellStackWand(world, 5);
-        aiWizard = new Wizard(world, 345, 198, { facing: -1, isAI: true });
+        aiWizard = new Wizard(world, 345, 198, { facing: -1, isAI: true, onKill: handleWizardKill });
         aiWand = new SpellStackWand(world, 5);
         selectedId = registry.slugToId.water ?? 1;
         seedStarterRoom(world);
@@ -519,32 +546,43 @@ async function boot() {
     }
 
     if (!paused) {
+      if (combatTimer > 0) combatTimer = Math.max(0, combatTimer - dt);
+
       wizard.step(dt, input);
       const mz = wizard.getMuzzle();
       wand.setOrigin(mz.x, mz.y);
       wand.aimAngle = wizard.aimAngle;
-      if (input.cast && !wizard.dead) wand.tryCast(input.rateScale);
-      wand.step(dt, aiEnabled ? [aiWizard] : []);
+      if (input.cast && !wizard.dead && wand.tryCast(input.rateScale)) {
+        combatTimer = 3.2;
+      }
+      wand.step(dt, aiEnabled ? [aiWizard] : [], wizard);
 
       if (aiEnabled) {
-        const aiInput = aiCtrl.update(dt, aiWizard, wizard, world);
+        const aiInput = aiCtrl.update(dt, aiWizard, wizard, world, aiWand);
         aiWizard.step(dt, aiInput);
         const amz = aiWizard.getMuzzle();
         aiWand.setOrigin(amz.x, amz.y);
         aiWand.aimAngle = aiWizard.aimAngle;
-        if (aiInput.cast && !aiWizard.dead) aiWand.tryCast(aiInput.rateScale);
-        aiWand.step(dt, [wizard]);
+        if (aiInput.cast && !aiWizard.dead && aiWand.tryCast(aiInput.rateScale)) {
+          combatTimer = 3.2;
+        }
+        aiWand.step(dt, [wizard], aiWizard);
       }
 
-      world.step();
+      if (wizard.hitFlash > 0 || (aiEnabled && aiWizard.hitFlash > 0)) {
+        combatTimer = 3.2;
+      }
+
+      world.step(dt);
     }
 
+    renderer.updateCamera(dt, wizard, aiEnabled ? aiWizard : null, combatTimer > 0);
     renderer.render(
       aiEnabled ? [wand, aiWand] : [wand],
       castMode,
       aiEnabled ? [wizard, aiWizard] : [wizard],
     );
-    statsEl.textContent = `${Math.round(fpsSmooth)} FPS · ${world.activeChunkCount}/${world.chunkCount}`;
+    statsEl.textContent = `${Math.round(fpsSmooth)} FPS · ${renderer.camZoom.toFixed(2)}× · ${world.activeChunkCount}/${world.chunkCount}`;
     requestAnimationFrame(loop);
   }
 

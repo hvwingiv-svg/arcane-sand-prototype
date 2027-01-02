@@ -1,7 +1,8 @@
 /**
  * AI Rival Controller for Arcane Sand v2.
  * Produces the exact same unified `InputFrame` used by desktop & touch controls,
- * driving a second `Wizard` + `SpellStackWand` with zero unfair shortcuts.
+ * driving a second `Wizard` + `SpellStackWand` with full parity.
+ * Respects mana/recharge discipline and avoids Fire & Acid hazards.
  */
 
 import { STATE } from './registry.js';
@@ -10,19 +11,20 @@ export class WizardAI {
   constructor() {
     this.strafeDir = -1;
     this.strafeTimer = 1.6;
-    this.burstTimer = 0.7;
+    this.burstTimer = 0.65;
     this.burstOn = true;
     this.jumpHold = 0;
   }
 
-  _hasFireNear(world, x, y) {
+  _hasHazardNear(world, x, y) {
     const fireId = world.registry.slugToId.fire;
-    if (fireId === undefined) return false;
+    const acidId = world.registry.slugToId.acid;
     const cx = Math.floor(x);
     const cy = Math.floor(y);
     for (let dy = -6; dy <= 4; dy += 2) {
       for (let dx = -8; dx <= 8; dx += 4) {
-        if (world.getCell(cx + dx, cy + dy) === fireId) return true;
+        const m = world.getCell(cx + dx, cy + dy);
+        if (m === fireId || m === acidId) return true;
       }
     }
     return false;
@@ -37,7 +39,7 @@ export class WizardAI {
     return st === STATE.SOLID || st === STATE.POWDER;
   }
 
-  update(dt, aiWizard, targetWizard, world) {
+  update(dt, aiWizard, targetWizard, world, aiWand = null) {
     if (!aiWizard || aiWizard.dead || !targetWizard || targetWizard.dead) {
       return {
         moveX: 0,
@@ -57,50 +59,54 @@ export class WizardAI {
     // Periodic strafe/reposition timer
     this.strafeTimer -= dt;
     if (this.strafeTimer <= 0) {
-      this.strafeTimer = 1.1 + (world.rand() & 1023) / 1024 * 1.4;
+      this.strafeTimer = 1.0 + (world.rand() & 1023) / 1024 * 1.4;
       this.strafeDir = (world.rand() & 1) === 0 ? -1 : 1;
     }
 
-    // Dueling distance spacing
+    // Dueling distance spacing (retreat slightly while wand recharges/low mana)
+    const lowMana = aiWand && (aiWand.recharging || aiWand.mana < 22);
     let moveX = 0;
-    if (dist > 145) {
+    if (lowMana && dist < 130) {
+      moveX = dx > 0 ? -0.85 : 0.85;
+    } else if (dist > 145) {
       moveX = dx > 0 ? 0.9 : -0.9;
-    } else if (dist < 62) {
+    } else if (dist < 68) {
       moveX = dx > 0 ? -0.85 : 0.85;
     } else {
       moveX = this.strafeDir * 0.45;
     }
 
-    // Step away from immediate Fire hazards
-    const fireNear = this._hasFireNear(world, aiWizard.x, aiWizard.y);
-    if (fireNear) {
+    // Avoid immediate Fire & Acid hazards
+    const hazardNear = this._hasHazardNear(world, aiWizard.x, aiWizard.y);
+    if (hazardNear) {
       moveX = dx > 0 ? -0.95 : 0.95;
       this.jumpHold = Math.max(this.jumpHold, 0.35);
     }
 
-    // Jump/levitate over walls or when target is significantly higher
+    // Jump/levitate over walls or when target is higher
     if (this.jumpHold > 0) this.jumpHold = Math.max(0, this.jumpHold - dt);
     const blocked = Math.abs(moveX) > 0.2 && this._isBlockedAhead(world, aiWizard.x, aiWizard.y, Math.sign(moveX));
     const wantUp = blocked || (dy < -28 && aiWizard.levitation > 20) || this.jumpHold > 0;
     if (blocked && this.jumpHold <= 0) this.jumpHold = 0.28;
 
-    // Slight target lead for realistic aiming
-    const leadT = Math.min(0.45, dist / 240);
+    // Slight predictive lead aiming for intentional 2-step combos
+    const leadT = Math.min(0.42, dist / 250);
     const aimX = dx + targetWizard.vx * leadT;
-    const aimY = dy + targetWizard.vy * leadT * 0.4;
+    const aimY = dy + targetWizard.vy * leadT * 0.38;
 
-    // Burst fire cadence using proportional rateScale (0.45..1.0)
+    // Precision burst-fire cadence respecting wand mana pool
     this.burstTimer -= dt;
     if (this.burstTimer <= 0) {
       this.burstOn = !this.burstOn;
       this.burstTimer = this.burstOn
-        ? 0.55 + (world.rand() & 511) / 512 * 0.65
-        : 0.35 + (world.rand() & 511) / 512 * 0.45;
+        ? 0.42 + (world.rand() & 511) / 512 * 0.55
+        : 0.45 + (world.rand() & 511) / 512 * 0.50;
     }
 
-    const inRange = dist < 240;
-    const shouldCast = inRange && (this.burstOn || (fireNear && dist < 130));
-    const rateScale = dist < 110 ? 0.95 : (dist < 175 ? 0.72 : 0.48);
+    const canCast = !aiWand || (!aiWand.recharging && aiWand.mana >= 16);
+    const inRange = dist < 245;
+    const shouldCast = canCast && inRange && (this.burstOn || (hazardNear && dist < 130));
+    const rateScale = dist < 105 ? 0.95 : (dist < 175 ? 0.72 : 0.52);
 
     return {
       moveX,

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "app": "Element Flow",
-  "boardName": "Arcane Sand v2 — Phase 1-4 Core",
+  "boardName": "Arcane Sand v2 — Phase 7 (11 Core Materials)",
   "elements": [
     {
       "slug": "air",
@@ -32,7 +32,7 @@
       "flammability": 0,
       "conductivity": 0.05,
       "durability": 85,
-      "corrosionResistance": 0.45,
+      "corrosionResistance": 0.82,
       "lifespan": 0
     },
     {
@@ -48,7 +48,7 @@
       "flammability": 0.48,
       "conductivity": 0,
       "durability": 35,
-      "corrosionResistance": 0.25,
+      "corrosionResistance": 0.2,
       "lifespan": 0
     },
     {
@@ -64,7 +64,7 @@
       "flammability": 0,
       "conductivity": 0.02,
       "durability": 20,
-      "corrosionResistance": 0.6,
+      "corrosionResistance": 0.3,
       "lifespan": 0
     },
     {
@@ -78,7 +78,7 @@
       "boilingPoint": 100,
       "freezingPoint": -1,
       "flammability": 0,
-      "conductivity": 0.72,
+      "conductivity": 0.78,
       "durability": 0,
       "corrosionResistance": 0.9,
       "lifespan": 0
@@ -129,7 +129,55 @@
       "conductivity": 0.72,
       "durability": 0,
       "corrosionResistance": 1,
-      "lifespan": 600
+      "lifespan": 520
+    },
+    {
+      "slug": "acid",
+      "name": "Acid",
+      "state": "liquid",
+      "density": 1.12,
+      "viscosity": 1.2,
+      "baseTemp": 25,
+      "meltingPoint": null,
+      "boilingPoint": 125,
+      "freezingPoint": -20,
+      "flammability": 0,
+      "conductivity": 0.65,
+      "durability": 0,
+      "corrosionResistance": 1,
+      "lifespan": 0
+    },
+    {
+      "slug": "smoke",
+      "name": "Smoke",
+      "state": "gas",
+      "density": -0.14,
+      "viscosity": 1.8,
+      "baseTemp": 85,
+      "meltingPoint": null,
+      "boilingPoint": null,
+      "freezingPoint": null,
+      "flammability": 0,
+      "conductivity": 0.04,
+      "durability": 0,
+      "corrosionResistance": 1,
+      "lifespan": 340
+    },
+    {
+      "slug": "electricity",
+      "name": "Electricity",
+      "state": "energy",
+      "density": 0,
+      "viscosity": 0,
+      "baseTemp": 190,
+      "meltingPoint": null,
+      "boilingPoint": null,
+      "freezingPoint": null,
+      "flammability": 0,
+      "conductivity": 1,
+      "durability": 0,
+      "corrosionResistance": 1,
+      "lifespan": 16
     }
   ],
   "reactions": [
@@ -182,6 +230,70 @@
       "notes": "Dry Wood catches Fire and burns away slowly."
     },
     {
+      "id": "r_acid_wood_dissolve",
+      "label": "Dissolve Wood",
+      "reactants": ["acid", "wood"],
+      "products": ["smoke"],
+      "trigger": "on_contact",
+      "minTemp": null,
+      "maxTemp": null,
+      "probability": 32,
+      "tickRate": 2,
+      "priority": 9,
+      "consumeSource": "consume",
+      "consumeTarget": "transform",
+      "heatDelta": 18,
+      "notes": "Acid rapidly corrodes Wood into acrid Smoke."
+    },
+    {
+      "id": "r_acid_sand_dissolve",
+      "label": "Dissolve Sand",
+      "reactants": ["acid", "sand"],
+      "products": ["smoke"],
+      "trigger": "on_contact",
+      "minTemp": null,
+      "maxTemp": null,
+      "probability": 26,
+      "tickRate": 2,
+      "priority": 8,
+      "consumeSource": "consume",
+      "consumeTarget": "transform",
+      "heatDelta": 14,
+      "notes": "Acid dissolves Sand into fumes."
+    },
+    {
+      "id": "r_acid_stone_etch",
+      "label": "Etch Stone",
+      "reactants": ["acid", "stone"],
+      "products": ["smoke"],
+      "trigger": "on_contact",
+      "minTemp": null,
+      "maxTemp": null,
+      "probability": 6,
+      "tickRate": 6,
+      "priority": 7,
+      "consumeSource": "consume",
+      "consumeTarget": "transform",
+      "heatDelta": 10,
+      "notes": "Acid slowly etches interior Stone (outer arena walls remain protected)."
+    },
+    {
+      "id": "r_elec_oil_ignite",
+      "label": "Spark Oil",
+      "reactants": ["electricity", "oil"],
+      "products": ["fire"],
+      "trigger": "on_contact",
+      "minTemp": null,
+      "maxTemp": null,
+      "probability": 65,
+      "tickRate": 1,
+      "priority": 11,
+      "consumeSource": "consume",
+      "consumeTarget": "transform",
+      "heatDelta": 240,
+      "notes": "Electricity sparks Oil into Fire."
+    },
+    {
       "id": "r_water_boil",
       "label": "Boil >= 100C",
       "reactants": ["water"],
@@ -217,6 +329,38 @@
       "id": "r_fire_decay",
       "label": "Burns Out",
       "reactants": ["fire"],
+      "products": ["smoke"],
+      "trigger": "timed_decay",
+      "minTemp": null,
+      "maxTemp": null,
+      "probability": 42,
+      "tickRate": 1,
+      "priority": 3,
+      "consumeSource": "transform",
+      "consumeTarget": "keep",
+      "heatDelta": -20,
+      "notes": "Expiring Fire drifts into swirling Smoke."
+    },
+    {
+      "id": "r_smoke_decay",
+      "label": "Dissipates",
+      "reactants": ["smoke"],
+      "products": ["air"],
+      "trigger": "timed_decay",
+      "minTemp": null,
+      "maxTemp": null,
+      "probability": 100,
+      "tickRate": 1,
+      "priority": 2,
+      "consumeSource": "transform",
+      "consumeTarget": "keep",
+      "heatDelta": -5,
+      "notes": "Smoke lingers and slowly dissipates to Air."
+    },
+    {
+      "id": "r_elec_decay",
+      "label": "Discharges",
+      "reactants": ["electricity"],
       "products": ["air"],
       "trigger": "timed_decay",
       "minTemp": null,
@@ -226,8 +370,8 @@
       "priority": 3,
       "consumeSource": "transform",
       "consumeTarget": "keep",
-      "heatDelta": -20,
-      "notes": "Expiring Fire decays cleanly to Air."
+      "heatDelta": -10,
+      "notes": "Electricity fades quickly after discharging."
     }
   ]
 }
